@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from conftest import REPO_ROOT
 from profile_helpers import (
+    FAMILY_TABLES,
     FRAGMENTS,
     OTHER_FAMILY,
     ROLE_FAMILIES,
@@ -283,6 +284,19 @@ INVALID_SEARCH_TOML = {
     "zero-results-per-run": broken("results_per_run = 10", "results_per_run = 0"),
     "negative-results-per-run": broken("results_per_run = 10", "results_per_run = -1"),
     "string-results-per-run": broken("results_per_run = 10", 'results_per_run = "10"'),
+    "zero-results-per-run-for-charter": broken(
+        "results_per_run = 5", "results_per_run = 0"
+    ),
+    "no-table-for-a-scheduled-family": broken(
+        "[search_families.charter]\nresults_per_run = 5\n\n", ""
+    ),
+    "unknown-key-in-a-family-table": broken(
+        "results_per_run = 5", "results_per_run = 5\ncolour = 3"
+    ),
+    "top-level-results-per-run": broken(
+        'run_at = "07:00"', 'run_at = "07:00"\nresults_per_run = 10'
+    ),
+    "no-family-tables-at-all": broken(FAMILY_TABLES, ""),
     "unknown-key": broken('run_at = "07:00"', 'run_at = "07:00"\ncolour = "blue"'),
     "unknown-agent": broken('agent = "perplexity"', 'agent = "chatgpt"'),
     "zero-window": broken("window_hours = 72", "window_hours = 0"),
@@ -311,17 +325,65 @@ def test_invalid_search_toml_aborts_before_fly(fly, monkeypatch, capsys, name, f
     assert calls(log) == []
 
 
+@pytest.mark.parametrize("family", ["analytics", "charter"])
 @pytest.mark.parametrize(
     "value", ["0", "-1", '"10"', "3.5"], ids=["zero", "negative", "string", "float"]
 )
-def test_an_invalid_results_per_run_aborts_before_fly_naming_the_key(
-    fly, monkeypatch, capsys, value
+def test_an_invalid_results_per_run_aborts_before_fly_naming_the_family(
+    fly, monkeypatch, capsys, family, value
 ):
     profile, log = fly
-    set_search(profile, broken("results_per_run = 10", f"results_per_run = {value}"))
+    current = {"analytics": 10, "charter": 5}[family]
+    set_search(
+        profile,
+        broken(f"results_per_run = {current}", f"results_per_run = {value}"),
+    )
     code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
     assert code != 0
     assert "results_per_run" in output
+    assert family in output
+    assert calls(log) == []
+
+
+def add_family_table(profile, name):
+    set_search(
+        profile,
+        broken(
+            "[schedule]", f"[search_families.{name}]\nresults_per_run = 3\n\n[schedule]"
+        ),
+    )
+
+
+def add_unscheduled_family_folder(profile, name):
+    (profile / "search" / name).mkdir()
+
+
+def add_table_with_no_folder(profile, name):
+    add_family_table(profile, name)
+    shutil.rmtree(profile / "search" / name)
+
+
+def add_table_named_shared(profile, name):
+    add_family_table(profile, name)
+
+
+@pytest.mark.parametrize(
+    ("name", "setup"),
+    [
+        pytest.param("zeta", add_unscheduled_family_folder, id="unscheduled-no-table"),
+        pytest.param("ghost", add_table_with_no_folder, id="table-names-no-folder"),
+        pytest.param("shared", add_table_named_shared, id="table-named-shared"),
+    ],
+)
+@pytest.mark.parametrize("flags", [(), ("--dry-run",)], ids=["deploy", "dry-run"])
+def test_a_family_table_mismatch_aborts_before_fly_naming_the_family(
+    fly, monkeypatch, capsys, name, setup, flags
+):
+    profile, log = fly
+    setup(profile, name)
+    code, output = jsa_deploy(monkeypatch, capsys, *flags)
+    assert code != 0
+    assert name in output
     assert calls(log) == []
 
 

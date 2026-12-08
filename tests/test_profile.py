@@ -2,6 +2,7 @@
 configuration" (XC-11, XC-14): the profile's two TOML files load into typed config."""
 
 import re
+import shutil
 import tomllib
 import zipfile
 from datetime import time
@@ -13,6 +14,7 @@ from conftest import REPO_ROOT
 from profile_helpers import (
     CONFIG_TOML,
     EXAMPLE_DIR,
+    FAMILY_TABLES,
     FRAGMENTS,
     ROLE_FAMILIES,
     SEARCH_TOML,
@@ -39,6 +41,9 @@ def profile(tmp_path, monkeypatch):
     path.mkdir()
     monkeypatch.setenv("JSA_PROFILE_DIR", str(path))
     return path
+
+
+RESULTS = {"analytics": 10, "charter": 5}
 
 
 def search_with(profile, replacements: dict[str, str]):
@@ -122,14 +127,19 @@ def test_the_example_search_toml_carries_the_prd_blocks_and_comments():
         assert required in text, required
 
 
-def test_the_example_search_toml_carries_results_per_run_with_the_prd_comment():
+def test_the_example_search_toml_carries_the_per_family_tables_with_the_prd_comment():
     text = (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
     assert (
-        "# The most postings one search returns: the best fits it can verify. Required.\n"
-        "# Each scheduled search is its own run, so a day with two searches can add up to\n"
-        "# twice this many. A run returns fewer when fewer pass, and the pipeline's own\n"
-        "# liveness check can drop some of what the agent returns.\n"
+        '# One table per search family (each folder under search/ except "shared"). Required.\n'
+        "# results_per_run is the most postings one search of that family returns: the best\n"
+        "# fits it can verify. Each scheduled search is its own run, so a day with two\n"
+        "# searches can add up to the sum of their numbers. A run returns fewer when fewer\n"
+        "# pass, and the pipeline's own liveness check can drop some of what the agent returns.\n"
+        "[search_families.analytics]\n"
         "results_per_run = 10\n"
+        "\n"
+        "[search_families.charter]\n"
+        "results_per_run = 5\n"
     ) in text
 
 
@@ -139,12 +149,12 @@ def test_the_readme_lists_results_per_run_among_the_search_toml_keys():
         line for line in text.splitlines() if "profile/search/search.toml" in line
     )
     assert "results_per_run" in row
+    assert re.search(r"per search famil|search_families", row)
 
 
-def test_results_per_run_is_a_top_level_key_not_inside_a_table():
-    top_level = (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
-    top_level = top_level.split("\n[", 1)[0]
-    assert re.search(r"^results_per_run = 10$", top_level, flags=re.MULTILINE)
+def test_the_example_search_toml_has_no_top_level_results_per_run():
+    text = (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
+    assert "results_per_run" not in tomllib.loads(text)
 
 
 def test_the_example_search_toml_names_the_pinned_perplexity_preset_and_gemini_agent():
@@ -289,7 +299,7 @@ def test_an_empty_schedule_is_valid(profile):
 def test_a_perplexity_only_schedule_needs_no_runner_entries(profile):
     write_search_toml(
         profile,
-        'timezone = "UTC"\nrun_at = "06:30"\nresults_per_run = 10\n'
+        'timezone = "UTC"\nrun_at = "06:30"\n[search_families.analytics]\nresults_per_run = 10\n'
         '[schedule]\nmonday = [{ search_family = "analytics", agent = "perplexity", window_hours = 24 }]\n'
         '[verification]\nmode = "best_effort"\n',
     )
@@ -476,7 +486,7 @@ def test_a_scheduled_gemini_needs_no_runner_entry(profile):
 def test_a_gemini_only_schedule_needs_no_runners_at_all(profile):
     write_search_toml(
         profile,
-        'timezone = "America/New_York"\nrun_at = "07:00"\nresults_per_run = 10\n\n'
+        'timezone = "America/New_York"\nrun_at = "07:00"\n\n[search_families.charter]\nresults_per_run = 10\n\n'
         '[schedule]\nfriday = [{ search_family = "charter", agent = "gemini", window_hours = 24 }]\n\n'
         '[verification]\nmode = "strict"\n',
     )
@@ -559,40 +569,131 @@ def test_any_positive_window_is_accepted(profile, window_hours):
     assert load_search_config().schedule.monday[0].window_hours == window_hours
 
 
+@pytest.mark.parametrize("family", ["analytics", "charter"])
 @pytest.mark.parametrize("value", [1, 4, 10, 50])
-def test_any_positive_integer_results_per_run_is_accepted(profile, value):
-    search_with(profile, {"results_per_run = 10": f"results_per_run = {value}"})
-    assert load_search_config().results_per_run == value
+def test_any_positive_integer_results_per_run_is_accepted(profile, family, value):
+    search_with(
+        profile,
+        {
+            f"[search_families.{family}]\nresults_per_run = {RESULTS[family]}": (
+                f"[search_families.{family}]\nresults_per_run = {value}"
+            )
+        },
+    )
+    load_search_config()
 
 
-def test_the_example_profile_results_per_run_is_ten(monkeypatch):
+def test_the_example_profile_loads_with_a_table_for_each_of_its_search_families(
+    monkeypatch,
+):
     monkeypatch.setenv("JSA_PROFILE_DIR", str(EXAMPLE_DIR))
-    assert load_search_config().results_per_run == 10
+    load_search_config()
+    tables = tomllib.loads((EXAMPLE_DIR / "search" / "search.toml").read_text("utf-8"))
+    assert tables["search_families"] == {
+        "analytics": {"results_per_run": 10},
+        "charter": {"results_per_run": 5},
+    }
+    assert sorted(search_families()) == ["analytics", "charter"]
 
 
-@pytest.mark.parametrize(
-    "replacement",
-    [
-        pytest.param("", id="missing"),
-        pytest.param("results_per_run = 0", id="zero"),
-        pytest.param("results_per_run = -1", id="negative"),
-        pytest.param('results_per_run = "10"', id="string"),
-        pytest.param("results_per_run = 3.5", id="float"),
-        pytest.param("results_per_run = 10.0", id="whole-float"),
-        pytest.param("results_per_run = true", id="boolean"),
-    ],
-)
-def test_an_invalid_results_per_run_raises_at_load_naming_the_key(profile, replacement):
-    search_with(profile, {"results_per_run = 10\n": f"{replacement}\n"})
+INVALID_RESULTS = [
+    pytest.param("", id="missing"),
+    pytest.param("results_per_run = 0", id="zero"),
+    pytest.param("results_per_run = -1", id="negative"),
+    pytest.param('results_per_run = "10"', id="string"),
+    pytest.param("results_per_run = 3.5", id="float"),
+    pytest.param("results_per_run = 10.0", id="whole-float"),
+    pytest.param("results_per_run = true", id="boolean"),
+]
+
+
+@pytest.mark.parametrize("family", ["analytics", "charter"])
+@pytest.mark.parametrize("replacement", INVALID_RESULTS)
+def test_an_invalid_results_per_run_raises_at_load_naming_the_family(
+    profile, family, replacement
+):
+    search_with(profile, {f"results_per_run = {RESULTS[family]}\n": f"{replacement}\n"})
+    with pytest.raises(JsaError, match=family):
+        load_search_config()
+
+
+@pytest.mark.parametrize("family", ["analytics", "charter"])
+def test_a_search_family_with_no_table_does_not_load_even_though_it_has_a_folder(
+    profile, family
+):
+    table = f"[search_families.{family}]\nresults_per_run = {RESULTS[family]}\n\n"
+    search_with(profile, {table: ""})
+    assert f"search_families.{family}" not in (
+        profile / "search" / "search.toml"
+    ).read_text(encoding="utf-8")
+    (profile / "search" / family).mkdir(exist_ok=True)
+    with pytest.raises(JsaError, match=family):
+        load_search_config()
+
+
+def test_a_search_family_no_schedule_entry_uses_still_needs_a_table(profile):
+    write_search_toml(profile, SEARCH_TOML)
+    (profile / "search" / "zeta").mkdir()
+    with pytest.raises(JsaError, match="zeta"):
+        load_search_config()
+
+
+def test_a_table_naming_no_search_folder_raises_at_load_naming_it(profile):
+    search_with(
+        profile,
+        {"[schedule]": "[search_families.ghost]\nresults_per_run = 3\n\n[schedule]"},
+    )
+    shutil.rmtree(profile / "search" / "ghost")
+    with pytest.raises(JsaError, match="ghost"):
+        load_search_config()
+
+
+@pytest.mark.parametrize("with_folder", [False, True], ids=["no-folder", "folder"])
+def test_a_table_named_shared_raises_at_load(profile, with_folder):
+    search_with(
+        profile,
+        {"[schedule]": "[search_families.shared]\nresults_per_run = 3\n\n[schedule]"},
+    )
+    if with_folder:
+        (profile / "search" / "shared").mkdir(exist_ok=True)
+    else:
+        shutil.rmtree(profile / "search" / "shared", ignore_errors=True)
+    with pytest.raises(JsaError, match="shared"):
+        load_search_config()
+
+
+@pytest.mark.parametrize("family", ["analytics", "charter"])
+def test_an_unknown_key_in_a_family_table_raises_at_load_naming_the_family(
+    profile, family
+):
+    old = f"results_per_run = {RESULTS[family]}\n"
+    search_with(profile, {old: old + "colour = 3\n"})
+    with pytest.raises(JsaError, match=family):
+        load_search_config()
+
+
+def test_a_top_level_results_per_run_raises_at_load(profile):
+    search_with(
+        profile, {'run_at = "07:00"\n': 'run_at = "07:00"\nresults_per_run = 10\n'}
+    )
     with pytest.raises(JsaError, match="results_per_run"):
         load_search_config()
 
 
-def test_results_per_run_has_no_default_so_a_profile_without_it_does_not_load(profile):
-    text = SEARCH_TOML.replace("results_per_run = 10\n", "")
-    assert "results_per_run" not in text
+def test_a_top_level_results_per_run_is_no_fallback_for_a_missing_table(profile):
+    text = SEARCH_TOML.replace(
+        "[search_families.charter]\nresults_per_run = 5\n\n", ""
+    ).replace('run_at = "07:00"\n', 'run_at = "07:00"\nresults_per_run = 5\n')
     write_search_toml(profile, text)
-    with pytest.raises(JsaError, match="results_per_run"):
+    with pytest.raises(JsaError):
+        load_search_config()
+
+
+def test_a_profile_with_no_search_family_tables_does_not_load(profile):
+    text = SEARCH_TOML.replace(FAMILY_TABLES, "")
+    assert "search_families" not in text
+    write_search_toml(profile, text)
+    with pytest.raises(JsaError, match="analytics"):
         load_search_config()
 
 
@@ -751,15 +852,6 @@ def test_an_invalid_window_hours_raises_at_load_naming_the_key(profile, replacem
         load_search_config()
 
 
-def test_window_hours_and_results_per_run_enforce_the_same_rule(profile):
-    from jsa.profile import ScheduledSearch, SearchConfig
-
-    window = ScheduledSearch.model_fields["window_hours"]
-    results = SearchConfig.model_fields["results_per_run"]
-    assert window.annotation is results.annotation
-    assert window.metadata == results.metadata
-
-
 def test_the_positive_integer_rule_is_spelled_once_in_the_source():
     spellings = [
         path.relative_to(REPO_ROOT)
@@ -834,6 +926,9 @@ def test_a_schedule_entry_with_an_empty_family_name_raises_at_load(profile):
 
 
 def test_an_unscheduled_family_folder_is_not_an_error_at_load(profile):
-    write_search_toml(profile)
-    (profile / "search" / "unused").mkdir()
+    search_with(
+        profile,
+        {"[schedule]": "[search_families.unused]\nresults_per_run = 3\n\n[schedule]"},
+    )
+    assert (profile / "search" / "unused").is_dir()
     assert load_search_config()

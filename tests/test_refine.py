@@ -260,6 +260,13 @@ def inherit_everything(profile: Path) -> None:
     write_fragment(profile, "target_roles", example_fragment("target_roles"), SHARED)
 
 
+def add_search_family(profile: Path, name: str) -> None:
+    """A new, empty search family: its folder and the `results_per_run` table PRD 01 requires."""
+    (profile / "search" / name).mkdir()
+    with (profile / "search" / "search.toml").open("a", encoding="utf-8") as toml:
+        toml.write(f"\n[search_families.{name}]\nresults_per_run = 3\n")
+
+
 def drop_shared(profile: Path) -> None:
     """Remove `shared/` (optional, PRD 01), first giving each family the candidate description it held."""
     for family in FAMILIES:
@@ -889,7 +896,7 @@ def test_a_family_with_no_files_of_its_own_gets_an_empty_folder_to_create_them_i
     seed, refiner, profile, monkeypatch, capsys
 ):
     inherit_everything(profile)
-    (profile / "search" / "thirdsearch").mkdir()
+    add_search_family(profile, "thirdsearch")
     seed("Apply")
     code, out = refine(monkeypatch, capsys)
     assert code == 0, out
@@ -2277,7 +2284,7 @@ def test_accept_refuses_when_a_family_that_inherits_a_required_file_would_lose_i
     seed, refiner, profile, monkeypatch, capsys
 ):
     inherit_everything(profile)
-    (profile / "search" / "thirdsearch").mkdir()
+    add_search_family(profile, "thirdsearch")
     shared_roles = "shared/target_roles.md"
     propose(
         seed,
