@@ -76,7 +76,8 @@ seen = []
 candidates = [v for k, v in os.environ.items() if not k.startswith(("JSA_", "FAKE_"))] + argv
 for value in list(candidates):
     try:
-        if os.path.isfile(value):
+        # A credential file is tiny; reading the runner's huge binaries named by env vars made each call take ~0.7s.
+        if os.path.isfile(value) and os.path.getsize(value) < 100000:
             candidates.append(open(value).read())
     except (OSError, ValueError):
         pass
