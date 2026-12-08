@@ -818,7 +818,7 @@ def test_a_message_whose_labeling_failed_is_processed_again_and_finds_the_postin
 
 
 def test_a_message_requeued_after_a_failed_build_is_reprocessed_safely(
-    db_url, conn, gmail, web, monkeypatch
+    db_url, gmail, web, monkeypatch
 ):
     url = ats_posting(web)
     gmail.add("m1", 1000, f"{url}\n", to=DATA_ANALYSIS_ADDRESS)
@@ -829,8 +829,13 @@ def test_a_message_requeued_after_a_failed_build_is_reprocessed_safely(
     run_inbox(monkeypatch)
     assert not gmail.in_inbox("m1")
     assert gmail.outcome_labels("m1") == ["jsa/failed"]
-    assert count(conn, "postings", url) == 1
-    assert posting(conn, url)["decision"] == "Apply"
+    # A fresh connection: one opened before the two runs could sit idle long enough on a busy runner for its stream to expire.
+    conn = db.connect()
+    try:
+        assert count(conn, "postings", url) == 1
+        assert posting(conn, url)["decision"] == "Apply"
+    finally:
+        conn.close()
 
 
 def test_a_message_is_never_archived_without_its_label(

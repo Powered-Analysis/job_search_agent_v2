@@ -21,11 +21,23 @@ FAMILY = "analytics"
 OTHER_FAMILY = "charter"
 SHARED = "shared"
 
-SEARCH_TOML = """\
-timezone = "America/New_York"
-run_at = "07:00"
+FAMILY_TABLES = """\
+[search_families.analytics]
 results_per_run = 10
 
+[search_families.charter]
+results_per_run = 5
+
+"""
+
+SEARCH_TOML = (
+    """\
+timezone = "America/New_York"
+run_at = "07:00"
+
+"""
+    + FAMILY_TABLES
+    + """\
 [schedule]
 monday = [{ search_family = "analytics", agent = "perplexity", window_hours = 72 }]
 tuesday = [
@@ -40,6 +52,7 @@ effort = "high"
 [verification]
 mode = "strict"
 """
+)
 
 CONFIG_TOML = """\
 candidate_name = "Pat Example"
@@ -62,11 +75,14 @@ effort = "high"
 def write_search_toml(
     profile: Path, text: str = SEARCH_TOML, folders: bool = True
 ) -> None:
-    """Write `search.toml`; unless `folders` is false, also make a folder for each family it schedules."""
+    """Write `search.toml`; unless `folders` is false, also make a folder for each family it schedules or gives a table."""
     (profile / "search").mkdir(parents=True, exist_ok=True)
     (profile / "search" / "search.toml").write_text(text, encoding="utf-8")
     if folders:
-        for family in re.findall(r'search_family = "([^"]+)"', text):
+        named = re.findall(r'search_family = "([^"]+)"', text) + re.findall(
+            r"^\[search_families\.([^\]]+)\]", text, flags=re.MULTILINE
+        )
+        for family in named:
             if family != SHARED:
                 (profile / "search" / family).mkdir(exist_ok=True)
 
@@ -167,6 +183,6 @@ def schedule_toml(
         for day, searches in days.items()
     )
     return (
-        f'timezone = "{timezone}"\nrun_at = "{run_at}"\nresults_per_run = 10\n\n[schedule]\n{schedule}\n\n'
+        f'timezone = "{timezone}"\nrun_at = "{run_at}"\n\n{FAMILY_TABLES}[schedule]\n{schedule}\n\n'
         + _RUNNERS_AND_VERIFICATION
     )
