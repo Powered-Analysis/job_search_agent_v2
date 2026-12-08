@@ -72,7 +72,7 @@ This spec owns the search-and-capture pipeline (PRD Steps 1–2): scheduling, th
   | Slot | Source | Required | What the template places around it (precedence) |
   |---|---|---|---|
   | `{{SEARCH_WINDOW}}` | run-time window | yes | The app-owned search-window filter. |
-  | `{{RESULTS_PER_RUN}}` | `results_per_run` in `profile/search/search.toml` | yes | The result target: the most postings one run returns, the best fits it can verify. |
+  | `{{RESULTS_PER_RUN}}` | the family's `results_per_run` in `profile/search/search.toml` | yes | The result target: the most postings one run returns, the best fits it can verify. |
   | `{{LIVENESS_RULES}}` | the app's liveness rules for the `[verification] mode` (one set per mode) | yes | App-owned, never user content: the Liveness and verifiability rules for the mode. |
   | `{{CANDIDATE}}` | `candidate.md` | yes | Who the candidate is — context for judging fit; states no rules. |
   | `{{SKILLS}}` | `skills.md` | no | Vocabulary for matching a posting's requirements: a guide to what the candidate can do, never a test of qualification or a ranking; the candidate's shape under Candidate decides fit. Absent, a fixed note. |
@@ -82,14 +82,19 @@ This spec owns the search-and-capture pipeline (PRD Steps 1–2): scheduling, th
   | `{{NEGATIVE_SIGNALS}}` | `negative_signals.md` | no | Evidence against fit and where to verify harder; never excludes on its own. |
   | `{{HARD_EXCLUSIONS}}` | `hard_exclusions.md` | no | The only content-based drops; judged on the title alone. |
 
-- **Result target is user config (P0).** `results_per_run` in `profile/search/search.toml` (top-level, beside `timezone` and `run_at`) is the most postings one search returns: the best fits it can verify. A run is never required to reach it, and when the agent judges the market thin it aims for about half. It applies to each scheduled search on its own, so a day that runs two searches can add up to twice as many. A positive integer with no default; anything else raises at load. `profile.example/` carries it with this comment, which is part of the spec:
+- **Result target is user config, set per search family (P0).** `profile/search/search.toml` holds a `[search_families.<name>]` table for each search family, and its `results_per_run` is the most postings one search of that family returns: the best fits it can verify. A run is never required to reach it, and when the agent judges the market thin it aims for about half. It applies to each search on its own, so a day that runs two searches can add up to the sum of their families' numbers. It is required for every search family, scheduled or not (a hand-run search and refine assemble prompts for any of them), and is a positive integer with no default and no top-level fallback. A search family with no table, a table naming no search family (including `shared`), a missing or non-positive-integer value, or an unknown key raises at load, naming the family. `profile.example/` carries the tables with this comment, which is part of the spec:
 
   ```toml
-  # The most postings one search returns: the best fits it can verify. Required.
-  # Each scheduled search is its own run, so a day with two searches can add up to
-  # twice this many. A run returns fewer when fewer pass, and the pipeline's own
-  # liveness check can drop some of what the agent returns.
+  # One table per search family (each folder under search/ except "shared"). Required.
+  # results_per_run is the most postings one search of that family returns: the best
+  # fits it can verify. Each scheduled search is its own run, so a day with two
+  # searches can add up to the sum of their numbers. A run returns fewer when fewer
+  # pass, and the pipeline's own liveness check can drop some of what the agent returns.
+  [search_families.analytics]
   results_per_run = 10
+
+  [search_families.charter]
+  results_per_run = 5
   ```
 - **Two output standards, never conflated (P0):** *role fit* is judged **against the result target** — the run returns the K best fits that pass, and the worst outcome is leaving out a posting that belonged among them. When fewer than K pass, borderline roles are included (recall matters most in a thin market), and a run the agent judges thin aims for about half of K rather than reaching for K; when many more pass, a borderline role is included only if it fits better than the weakest posting the run would otherwise return (precision matters most in a rich one). The balance between recall and precision follows from the size of the market against K, with no separate setting. *Liveness/verifiability* is a **hard gate** that neither recall nor the target ever relaxes.
 - **Template-owned fit policy (P0):** the template, not the fragments, defines how each kind of user rule behaves: filters are hard; a filter whose criterion the posting does not state (e.g. no published salary) never excludes; positive signals count toward fit; negative signals count against fit and steer verification effort, but never exclude on their own; hard exclusions are title-level only; nothing else in a posting body excludes it — the body is weighed only as part of fit, and anything that looks wrong beyond that is the downstream review's call. In a rich market a low rank can leave a posting outside the target; that is the target at work, not an exclusion. A fragment supplies which filters, signals, and exclusions exist, never how they operate.
