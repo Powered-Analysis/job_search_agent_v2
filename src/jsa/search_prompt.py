@@ -103,7 +103,8 @@ def assemble_search_prompt_for(
     slots = {
         "SEARCH_WINDOW": Slot(window, "the search window"),
         "RESULTS_PER_RUN": Slot(
-            str(config.results_per_run), "results_per_run in search.toml"
+            str(config.search_families[family].results_per_run),
+            f"results_per_run of [search_families.{family}] in search.toml",
         ),
         "LIVENESS_RULES": Slot(
             app_template(f"liveness_{config.verification.mode}.md"),

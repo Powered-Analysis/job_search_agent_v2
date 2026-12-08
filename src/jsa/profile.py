@@ -10,6 +10,7 @@ from typing import Annotated, Literal, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -33,6 +34,17 @@ _COVER_LETTER = re.compile(rf"{COVER_LETTER_PREFIX}\..+")
 SHARED_FAMILY = "shared"
 DEFAULT_SKILL_SUGGESTION_CAP = 3
 _RUN_AT = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+
+
+def _not_shared(name: str) -> str:
+    if name == SHARED_FAMILY:
+        raise ValueError(
+            f"{SHARED_FAMILY!r} holds fragments for the search families and is not one itself"
+        )
+    return name
+
+
+SearchFamilyName = Annotated[NonEmptyStr, AfterValidator(_not_shared)]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
@@ -59,18 +71,17 @@ class AgentSettings(ModelSettings):
 
 class ScheduledSearch(BaseModel):
     model_config = _STRICT
-    search_family: NonEmptyStr
+    search_family: SearchFamilyName
     agent: Literal["perplexity", "claude", "gemini"]
     window_hours: PositiveInt
 
-    @field_validator("search_family")
-    @classmethod
-    def _not_shared(cls, name: str) -> str:
-        if name == SHARED_FAMILY:
-            raise ValueError(
-                f"{SHARED_FAMILY!r} holds fragments for the search families and is not one itself"
-            )
-        return name
+
+class SearchFamilySettings(BaseModel):
+    """`[search_families.<name>]`: the settings of one search family (PRD 01)."""
+
+    model_config = _STRICT
+    # No default: how many postings a family brings back is the user's call (XC-14).
+    results_per_run: PositiveInt
 
 
 class Schedule(BaseModel):
@@ -114,7 +125,7 @@ class SearchConfig(BaseModel):
     model_config = _STRICT
     timezone: NonEmptyStr
     run_at: time
-    results_per_run: PositiveInt
+    search_families: dict[SearchFamilyName, SearchFamilySettings] = {}
     schedule: Schedule = Schedule()
     runners: Runners = Runners()
     verification: Verification
@@ -250,6 +261,14 @@ def load_search_config() -> SearchConfig:
     config = _load(SEARCH_TOML, SearchConfig)
     for family in dict.fromkeys(s.search_family for s in config.schedule.searches()):
         require_search_family(family)
+    for family in config.search_families:
+        require_search_family(family)
+    for family in search_families():
+        if family not in config.search_families:
+            raise JsaError(
+                f"{profile_dir() / SEARCH_TOML} has no [search_families.{family}] table "
+                f"with results_per_run for the search family {family!r}. {_pointer(SEARCH_TOML)}"
+            )
     return config
 
 

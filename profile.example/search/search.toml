@@ -4,11 +4,16 @@ timezone = "America/New_York"
 # Time of day ("HH:MM", 24-hour, in the timezone above) after which the day's searches run.
 run_at = "07:00"
 
-# The most postings one search returns: the best fits it can verify. Required.
-# Each scheduled search is its own run, so a day with two searches can add up to
-# twice this many. A run returns fewer when fewer pass, and the pipeline's own
-# liveness check can drop some of what the agent returns.
+# One table per search family (each folder under search/ except "shared"). Required.
+# results_per_run is the most postings one search of that family returns: the best
+# fits it can verify. Each scheduled search is its own run, so a day with two
+# searches can add up to the sum of their numbers. A run returns fewer when fewer
+# pass, and the pipeline's own liveness check can drop some of what the agent returns.
+[search_families.analytics]
 results_per_run = 10
+
+[search_families.charter]
+results_per_run = 5
 
 # Each weekday lists its searches in run order. A day left out runs nothing.
 # search_family names a folder under search/ (not "shared"), whose fragments the search uses.
