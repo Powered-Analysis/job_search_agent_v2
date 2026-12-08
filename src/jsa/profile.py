@@ -10,6 +10,7 @@ from typing import Annotated, Literal, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -33,6 +34,17 @@ _COVER_LETTER = re.compile(rf"{COVER_LETTER_PREFIX}\..+")
 SHARED_FAMILY = "shared"
 DEFAULT_SKILL_SUGGESTION_CAP = 3
 _RUN_AT = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+
+
+def _not_shared(name: str) -> str:
+    if name == SHARED_FAMILY:
+        raise ValueError(
+            f"{SHARED_FAMILY!r} holds fragments for the search families and is not one itself"
+        )
+    return name
+
+
+SearchFamilyName = Annotated[NonEmptyStr, AfterValidator(_not_shared)]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
@@ -59,18 +71,9 @@ class AgentSettings(ModelSettings):
 
 class ScheduledSearch(BaseModel):
     model_config = _STRICT
-    search_family: NonEmptyStr
+    search_family: SearchFamilyName
     agent: Literal["perplexity", "claude", "gemini"]
     window_hours: PositiveInt
-
-    @field_validator("search_family")
-    @classmethod
-    def _not_shared(cls, name: str) -> str:
-        if name == SHARED_FAMILY:
-            raise ValueError(
-                f"{SHARED_FAMILY!r} holds fragments for the search families and is not one itself"
-            )
-        return name
 
 
 class SearchFamilySettings(BaseModel):
@@ -122,7 +125,7 @@ class SearchConfig(BaseModel):
     model_config = _STRICT
     timezone: NonEmptyStr
     run_at: time
-    search_families: dict[NonEmptyStr, SearchFamilySettings] = {}
+    search_families: dict[SearchFamilyName, SearchFamilySettings] = {}
     schedule: Schedule = Schedule()
     runners: Runners = Runners()
     verification: Verification
@@ -135,17 +138,6 @@ class SearchConfig(BaseModel):
         except ZoneInfoNotFoundError, ValueError:
             raise ValueError(f"{name!r} is not an IANA timezone name") from None
         return name
-
-    @field_validator("search_families")
-    @classmethod
-    def _no_shared_table(
-        cls, families: dict[str, SearchFamilySettings]
-    ) -> dict[str, SearchFamilySettings]:
-        if SHARED_FAMILY in families:
-            raise ValueError(
-                f"{SHARED_FAMILY!r} holds fragments for the search families and is not one itself"
-            )
-        return families
 
     @field_validator("run_at", mode="before")
     @classmethod
