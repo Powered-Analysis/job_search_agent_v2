@@ -5,12 +5,18 @@
 # themselves: each job's time limit, in .github/workflows/tick.yml and
 # report.yml.
 
+# Provider for every role unless overridden under roles.<role>.provider.
+# Valid CI values: claude-oauth | claude-api | antigravity-api
+# (antigravity-account is local-only; Google binds account sessions to one machine.)
+default_provider: claude-oauth
+
 # Model IDs are written in full, never an alias, and effort is always set, so a
 # provider's default can't silently retune a role.
 # effort: low | medium | high | xhigh | max
 # max_turns is a loose backstop; the job's time limit is the real runaway guard.
 roles:
   pm:
+    # provider: claude-oauth
     model: claude-opus-5-5
     effort: medium
     # The one planning run; every later review is graded against its issues.
@@ -38,6 +44,8 @@ roles:
 live_checks:
   claude_model: claude-sonnet-5-5
   claude_effort: low
+  gemini_model: gemini-4-hydrogen-low
+  gemini_effort: low
 
 orchestration:
   # Rounds of requested changes on one PR before it goes to the owner.

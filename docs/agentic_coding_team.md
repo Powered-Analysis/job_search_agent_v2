@@ -147,8 +147,9 @@ The FSE notes in each PR description which checks it couldn't run. The final rep
 
 - **This document stays a single file.** Each agent's prompt names two sections as required reading: Orchestration and the agent's own role section.
 - **`team.yml`** sits at the repository root and holds the owner's settings:
+  - `default_provider` (`claude-oauth`, `claude-api`, or `antigravity-api`) and optional per-role `provider` overrides;
   - each role's model, effort, and turn cap;
-  - the settings live checks run at;
+  - the settings live checks run at (both Claude and Gemini);
   - the revision cap and the idle wait;
   - the report and alert thresholds, and the sender address.
 
@@ -172,20 +173,17 @@ The FSE notes in each PR description which checks it couldn't run. The final rep
 
 #### Running agents unattended
 
-Every agent job invokes `claude-code-action` with these settings. Each one closes a failure mode that a non-interactive run hits silently.
+Every agent job dispatches on its role's resolved `provider` from `team.yml` (`.roles.<role>.provider // .default_provider`). Valid CI providers are `claude-oauth` and `claude-api` (both via `anthropics/claude-code-action@v1`) and `antigravity-api` (via `bash scripts/run_antigravity.sh` using `agy -p` with `GEMINI_API_KEY`). `antigravity-account` is rejected in CI because Google binds personal account sessions to the machine where login runs.
 
-- **`--permission-mode bypassPermissions`.** No human is present to approve a tool prompt, so without it every Edit and Bash call is denied and the run spends its turn budget doing nothing. The safety boundary is each bot's token scope and the ephemeral runner, not per-tool prompting.
-- **`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`** in the `settings` env, plus **`Monitor`** in `--disallowedTools`. In `-p` mode, subagents run in the background by default. An agent that ends its turn to wait for one is never re-invoked.
-- **`display_report: true`.** The agent's final report goes to the run's Step Summary, which is the record of why a run did what it did. The reporter is the one exception, because its output is private (see [Progress reports](#progress-reports)).
-- **Never `track_progress`.** It switches the action into tag mode, which runs its own branch checkout and ignores the one the workflow made.
+Every run applies these settings. Each one closes a failure mode that a non-interactive run hits silently.
+
+- **Unattended permissions.** Claude jobs pass `--permission-mode bypassPermissions`; Antigravity tick jobs pass `--dangerously-skip-permissions`. No human is present to approve a tool prompt, so without them edits and shell calls are denied. The safety boundary is each bot's token scope and the ephemeral runner, not per-tool prompting. The Antigravity reporter runs read-only with `--disable-slash-commands` and deny rules for `command(*)`, `write_file(*)`, `mcp(*)`, and `read_url(*)`.
+- **`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`** in Claude's `settings` env, plus **`Monitor`** in `--disallowedTools`. In `-p` mode, subagents run in the background by default. An agent that ends its turn to wait for one is never re-invoked.
+- **`display_report: true`** (or `DISPLAY_REPORT: "true"` for Antigravity). The agent's final report goes to the run's Step Summary, which is the record of why a run did what it did. The reporter is the one exception, because its output is private (see [Progress reports](#progress-reports)).
+- **Never `track_progress`.** It switches `claude-code-action` into tag mode, which runs its own branch checkout and ignores the one the workflow made.
 - **uv and the project's dependencies are installed in a step before the agent runs**, so the agent doesn't spend turns installing them. The workflow pins uv's version and Python 3.14, the version of PRD 06's image, so CI tests what ships. The pins also keep the dependency cache valid: its key covers the lockfile and the Python version but not uv's version, so a floating uv or Python leaves every job restoring a cache it can't use.
 - **`BASH_DEFAULT_TIMEOUT_MS` (10 minutes) and `BASH_MAX_TIMEOUT_MS` (30 minutes)** in the workflow's `env`. Claude Code's own defaults, 2 and 10 minutes, kill a full-suite run or a live search partway through, and the agent then retries it without knowing how long it needs.
 - **`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`** in the workflow's `env`. A memory note an agent saves is deleted with its runner, but the agent believes its next run will read it, and so it leaves undone what it meant to record. Anything a later run needs goes on GitHub, the team's only state: a comment on the issue, or a `Closes #N` line in the PR.
-- **WOZCODE in every tick agent (PM, FSE, SA, SDET).**
-  - The action installs it with `plugin_marketplaces: https://github.com/WithWoz/wozcode-plugin.git` and `plugins: woz@wozcode-marketplace`.
-  - `WOZCODE_API_KEY` in the `settings` env logs the plugin in without a browser.
-  - WOZCODE adds its own co-author line to commits and PRs. That line sits alongside the SDET's `SDET-Covers:` trailer, and the coverage check reads only `SDET-Covers:`.
-  - The reporter doesn't get WOZCODE. Its tools are deliberately limited to Read, Grep, and Glob.
 - **`timeout-minutes` on every agent job is the primary runaway guard; `--max-turns` is a loose secondary limit.** A turn cap can't detect a hang inside a single turn. The limits are:
   - PM: 60 minutes;
   - FSE: 60 minutes;
@@ -221,7 +219,7 @@ The first infrastructure issue proves that `turso_serverless` connects to the co
 |---|---|
 | HTTP (ATS fetches, posting pages, the Perplexity runner) | an injected `httpx` transport |
 | Gemini | the Gemini client's replaceable point (`XC-9`) |
-| Claude | the shared agent loop (`XC-12`), the app's only call into the Claude Agent SDK |
+| Claude / Antigravity | the shared agent loop (`XC-12`), the app's only call into the Claude Agent SDK and Antigravity CLI (`JSA_AGY_BIN`) |
 | External tools | the env-var path overrides in PRD 06 (e.g. `JSA_GWS_BIN`) |
 | Database | the libSQL service container |
 
@@ -247,13 +245,19 @@ Judging output quality is the owner's job after deployment (see [Completion](#co
 
 That copy is the only profile live checks run with, so their content is `profile.example/`'s fictional candidate, which PRD 06 requires. CI never has the owner's gitignored `profile/`, and live-check output goes into public PR descriptions ([convention 8](conventions.md#8-nothing-private-in-a-public-repository)).
 
-The app's Claude calls use the team's shared Claude credential. Claude Code keeps its own credential out of the shell commands an agent runs, so the FSE job also passes the token to the shell under a harness-only name, `FSE_CLAUDE_TOKEN`. The FSE starts every command that makes a Claude call with it:
+The FSE job passes the team's Claude credentials to the shell under harness-only names: `FSE_CLAUDE_OAUTH_TOKEN` and `FSE_ANTHROPIC_API_KEY`. When running a Claude live check, the FSE starts the command with whichever one is non-empty:
 
 ```
-CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_TOKEN" uv run jsa search --search-family charter --agent claude --window-hours 24
+CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa search --search-family charter --agent claude --window-hours 24
 ```
 
-The app then inherits its credential from the environment, as `XC-1` specifies, and the shell expands the variable, so the value never appears in a transcript. The FSE never prints it. `ANTHROPIC_API_KEY` is never set alongside an OAuth token, because the CLI prefers the API key and fails the OAuth flow with a 401. Live ATS fetches need no key.
+or, when only `FSE_ANTHROPIC_API_KEY` is set:
+
+```
+ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa search --search-family charter --agent claude --window-hours 24
+```
+
+The app then inherits its credential from the environment, as `XC-1` specifies, and the shell expands the variable, so the value never appears in a transcript. The FSE never prints either variable. In a Gemini-only setup (both Claude variables empty), `scripts/live_profile.sh` sets `[agents.redline]` and `[agents.refine]` to `antigravity-api`, the FSE runs those live checks with `GEMINI_API_KEY`, and notes skipped Claude-only checks in the PR's **Live checks** section. Live ATS fetches need no key.
 
 Live job postings are text anyone can write, so the FSE reads untrusted content during real-world checks. The boundary that contains this is `FSE_TOKEN`'s scope: the FSE can't merge, push to `main`, or change workflows.
 
@@ -307,9 +311,10 @@ Two approvals are what keep the FSE from merging. The FSE needs Contents write t
 
 | Secret | Reaches |
 |---|---|
-| The Claude credential: one of `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, never both | every agent job, and `report.yml`'s reporter step |
-| `WOZCODE_API_KEY` | the PM, FSE, SA, and SDET jobs |
-| `PERPLEXITY_API_KEY` (prepaid credits), `GEMINI_API_KEY` (paid, with a project spend cap) | the FSE job only (see [CI environment](#ci-environment)) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | agent jobs configured with `claude-oauth` (and `FSE_CLAUDE_OAUTH_TOKEN` for live checks) |
+| `ANTHROPIC_API_KEY` | agent jobs configured with `claude-api` (and `FSE_ANTHROPIC_API_KEY` for live checks) |
+| `GEMINI_API_KEY` (paid, with a project spend cap) | agent jobs configured with `antigravity-api`, and the FSE job for live checks |
+| `PERPLEXITY_API_KEY` (prepaid credits) | the FSE job only (see [CI environment](#ci-environment)) |
 | `RESEND_API_KEY` (Sending Access only), `REPORT_TO` | `report.yml`'s send step only |
 
 `REPORT_TO` is the owner's inbox. It's a secret, not a variable, so that GitHub masks the address in the public Actions logs, and so it never appears in this public document. Without a verified sending domain, Resend delivers only to the address its account was registered with, so the Resend account uses the same address.

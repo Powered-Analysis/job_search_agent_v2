@@ -1,4 +1,4 @@
-"""`jsa deploy` (PRD 06): validate the profile as the cloud will, then build the image and swap it onto the scheduled machines."""
+"""`jsa deploy` (PRD 06): validate the profile as the cloud will, then build the image and swap it onto the scheduled search machine."""
 
 import json
 import shutil
@@ -12,24 +12,15 @@ from time import sleep
 from jsa.config import SEARCH_AGENT_KEYS, fly_bin
 from jsa.errors import JsaError
 from jsa.profile import (
-    CONFIG_TOML,
-    RESUME_SKILLS,
     SEARCH_DIR,
-    Config,
     FlyConfig,
     Schedule,
     SearchConfig,
     fly_settings,
-    inbox_app,
-    inbox_drive_folder,
     load_config,
     load_search_config,
     profile_dir,
-    redline_settings,
-    resume_skills,
-    role_families,
     search_families,
-    tracker_spreadsheet_id,
 )
 from jsa.refine import proposal_pending, refine_dir
 from jsa.search_prompt import assemble_search_prompt_for
@@ -51,17 +42,7 @@ BUILD_INPUTS = (
     "uv.lock",
     "src",
 )
-# The inbox machine's profile files, set as machine files so they never enter the image (XC-11).
-# The image's working directory is /app, where the app looks for `profile/`.
-MACHINE_PROFILE_DIR = "/app/profile"
-INBOX_ENTRYPOINT = "jsa inbox"
 DATABASE_SECRETS = ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN")
-INBOX_SECRETS = (
-    *DATABASE_SECRETS,
-    "JSA_GWS_CREDENTIALS",
-    "JSA_INBOX_GWS_CREDENTIALS",
-)
-INBOX_CLAUDE_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 _WEEK_MINUTES = 7 * 24 * 60
 _DAY_MINUTES = 24 * 60
 
@@ -152,19 +133,7 @@ def shipped_files() -> list[str]:
         for path in root.rglob("*")
         if path.is_file()
     ]
-    if resume_skills() is not None:
-        files.append(f"profile/{RESUME_SKILLS}")
     return sorted(files)
-
-
-def _validate_inbox(config: Config) -> str:
-    """The inbox app's name, once everything the inbox machine needs is in the profile."""
-    app = inbox_app(config)
-    inbox_drive_folder(config)
-    role_families()
-    tracker_spreadsheet_id()
-    redline_settings(config)
-    return app
 
 
 def _secret_names(app: str) -> set[str]:
@@ -191,40 +160,10 @@ def _check_search_secrets(app: str, config: SearchConfig) -> None:
         )
 
 
-def missing_inbox_secrets(held: set[str]) -> list[str]:
-    """The secrets the inbox app doesn't hold; one entry stands for the Claude credential. Pure (XC-9)."""
-    missing = [name for name in INBOX_SECRETS if name not in held]
-    if not held.intersection(INBOX_CLAUDE_SECRETS):
-        missing.append(" or ".join(INBOX_CLAUDE_SECRETS))
-    return missing
-
-
-def conflicting_claude_secrets(held: set[str]) -> list[str]:
-    """Both Claude credentials when the app holds both, else none. Pure (XC-9)."""
-    credentials = [name for name in INBOX_CLAUDE_SECRETS if name in held]
-    return credentials if len(credentials) > 1 else []
-
-
-def _check_inbox_secrets(app: str) -> None:
-    """Aborts when the inbox app lacks a secret or holds both Claude credentials; deploy never sets one."""
-    held = _secret_names(app)
-    if missing := missing_inbox_secrets(held):
-        raise JsaError(
-            f"the inbox app {app} lacks these secrets: {', '.join(missing)}. "
-            "Stage them from .env first (README, set up the inbox)."
-        )
-    if both := conflicting_claude_secrets(held):
-        # The CLI prefers the API key, so the OAuth flow fails with a 401 on the machine (PRD 06).
-        raise JsaError(
-            f"the inbox app {app} holds both Claude credentials: {' and '.join(both)}. "
-            f"Keep exactly one; remove the other with `fly secrets unset -a {app}`."
-        )
-
-
-def validate() -> tuple[FlyConfig, str | None, list[str]]:
+def validate() -> tuple[FlyConfig, list[str]]:
     """Load and assemble exactly as the cloud will (XC-13); raises before any build.
 
-    Returns the search app's Fly settings, the inbox app's name (None without `[inbox]`), and warnings.
+    Returns the search app's Fly settings and warnings.
     """
     config = load_search_config()
     families = search_families()
@@ -232,13 +171,9 @@ def validate() -> tuple[FlyConfig, str | None, list[str]]:
         assemble_search_prompt_for(config, family, "the deploy-time check")
     profile = load_config()
     fly = fly_settings(profile)
-    app = _validate_inbox(profile) if profile.inbox is not None else None
     _check_search_secrets(fly.app, config)
-    if app is not None:
-        _check_inbox_secrets(app)
     return (
         fly,
-        app,
         [
             *deploy_warnings(config, pending=proposal_pending(refine_dir())),
             *unscheduled_family_warnings(config, families),
@@ -280,7 +215,7 @@ def _launch(
 
 
 def _stage_build_context(stage: Path) -> None:
-    """Lay out the project with the validated search profile and the redline's skills list under ./profile, wherever they live (XC-13)."""
+    """Lay out the project with the validated search profile under ./profile, wherever it lives (XC-13)."""
     for name in BUILD_INPUTS:
         source = Path(name)
         if source.is_dir():
@@ -288,8 +223,6 @@ def _stage_build_context(stage: Path) -> None:
         else:
             shutil.copy2(source, stage / name)
     shutil.copytree(profile_dir() / SEARCH_DIR, stage / "profile" / SEARCH_DIR)
-    if (skills := resume_skills()) is not None:
-        shutil.copy2(skills, stage / "profile" / RESUME_SKILLS)
 
 
 def _build_and_push(app: str) -> str:
@@ -312,33 +245,10 @@ def _scheduled_machines(app: str) -> list[dict]:
         raise JsaError("fly machine list did not return a list of machines") from None
 
 
-def _held_files(machine: dict) -> list[str]:
-    """The profile files a machine already holds as machine files."""
-    return [
-        file["guest_path"]
-        for file in machine["config"].get("files") or []
-        if file["guest_path"].startswith(f"{MACHINE_PROFILE_DIR}/")
-    ]
-
-
-def _swap_in(
-    image: str,
-    app: str,
-    region: str,
-    *options: str,
-    machine_files: dict[str, Path] | None = None,
-) -> None:
-    """Create or update the app's one `hourly` machine; `options` go on both the create and the update.
-
-    `machine_files` are all the profile files the machine holds. An update clears any other file the
-    machine already holds under the profile, such as a cover letter since removed (PRD 06).
-    """
+def _swap_in(image: str, app: str, region: str) -> None:
+    """Create or update the app's one `hourly` machine."""
     machines = _scheduled_machines(app)
     ids = [machine["id"] for machine in machines]
-    machine_files = machine_files or {}
-    files = [
-        f"--file-local={target}={source}" for target, source in machine_files.items()
-    ]
     if len(ids) > 1:
         raise JsaError(
             f"{len(ids)} machines carry the {SCHEDULE} schedule in {app} "
@@ -356,8 +266,6 @@ def _swap_in(
                 MEMORY_MB,
                 "--region",
                 region,
-                *options,
-                *files,
             ],
             app,
             # `machine run` can fail after it created the machine, such as on a slow start; a retry would add a second one.
@@ -377,31 +285,10 @@ def _swap_in(
             "--schedule",
             SCHEDULE,
             "--yes",
-            *options,
-            *files,
-            # Fly removes a machine file that is set to an empty path.
-            *(
-                f"--file-local={held}="
-                for held in _held_files(machines[0])
-                if held not in machine_files
-            ),
         ],
         app,
     )
     print(f"Updated machine {ids[0]} to {image} in {app}.")
-
-
-def inbox_machine_files() -> dict[str, Path]:
-    """Where each inbox machine file lands in the machine, and the profile file it comes from."""
-    sources = [profile_dir() / CONFIG_TOML]
-    for family in role_families():
-        sources.append(family.resume)
-        if family.cover_letter is not None:
-            sources.append(family.cover_letter)
-    return {
-        f"{MACHINE_PROFILE_DIR}/{source.relative_to(profile_dir()).as_posix()}": source
-        for source in sources
-    }
 
 
 def _smoke(image: str, fly: FlyConfig) -> None:
@@ -425,33 +312,17 @@ def _smoke(image: str, fly: FlyConfig) -> None:
 
 
 def deploy(*, dry_run: bool, smoke: bool) -> None:
-    fly, inbox, warnings = validate()
+    fly, warnings = validate()
     print("The search profile is valid.")
-    if inbox is not None:
-        print(f"The inbox profile and the {inbox} app's secrets are in place.")
     for warning in warnings:
         print(f"warning: {warning}")
     if dry_run:
         print("Files that would ship:")
         for path in shipped_files():
             print(f"  {path}")
-        if inbox is not None:
-            print(f"Files that would be set on the {inbox} machine:")
-            for target, source in inbox_machine_files().items():
-                print(f"  {target} (from {source})")
         return
-    # The inbox machine runs this same image from the search app's registry; Fly shares it across the organization's apps.
     image = _build_and_push(fly.app)
     if smoke:
         _smoke(image, fly)
         return
     _swap_in(image, fly.app, fly.region)
-    if inbox is not None:
-        _swap_in(
-            image,
-            inbox,
-            fly.region,
-            "--entrypoint",
-            INBOX_ENTRYPOINT,
-            machine_files=inbox_machine_files(),
-        )

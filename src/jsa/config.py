@@ -50,23 +50,12 @@ def search_anthropic_api_key() -> str | None:
     return os.environ.get(SEARCH_AGENT_KEYS["claude"]) or None
 
 
-def inbox_gws_credentials() -> str:
-    """The jobs mailbox's exported `gws` credential (XC-1); inbox app only, so validated only by `jsa inbox`."""
-    credential = os.environ.get("JSA_INBOX_GWS_CREDENTIALS")
-    if not credential:
-        raise JsaError(
-            "JSA_INBOX_GWS_CREDENTIALS is not set. Add it to .env (see .env.example)."
-        )
-    return credential
-
-
-def owner_gws_credentials() -> str | None:
-    """The owner's exported `gws` credential (XC-1); set on the inbox app only. Unset locally, where `gws` uses its own login."""
-    return os.environ.get("JSA_GWS_CREDENTIALS") or None
-
-
 def gws_bin() -> str:
     return os.environ.get("JSA_GWS_BIN") or "gws"
+
+
+def agy_bin() -> str:
+    return os.environ.get("JSA_AGY_BIN") or "agy"
 
 
 def fly_bin() -> str:

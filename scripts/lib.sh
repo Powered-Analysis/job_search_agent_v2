@@ -50,6 +50,26 @@ def fse_queue:
 CONFIG_JSON=$(yq -o=json '.' "$(dirname "${BASH_SOURCE[0]}")/../team.yml")
 cfg() { jq -er "$1" <<<"$CONFIG_JSON"; }
 
+# Resolve and validate a role's CI provider: .roles.<role>.provider // .default_provider.
+role_provider() {
+  local role="$1"
+  local provider
+  provider=$(jq -er --arg role "$role" '.roles[$role].provider // .default_provider' <<<"$CONFIG_JSON")
+  case "$provider" in
+    claude-oauth|claude-api|antigravity-api)
+      printf '%s\n' "$provider"
+      ;;
+    antigravity-account)
+      echo "error: role '$role' cannot use provider 'antigravity-account' in CI; Google binds account sessions to one machine. Use 'antigravity-api', 'claude-oauth', or 'claude-api'." >&2
+      return 1
+      ;;
+    *)
+      echo "error: role '$role' has invalid provider '$provider'; expected claude-oauth, claude-api, or antigravity-api." >&2
+      return 1
+      ;;
+  esac
+}
+
 tick_gh() { GH_TOKEN="${TICK_TOKEN:?TICK_TOKEN must be set}" gh "$@"; }
 
 # Every page of a REST list endpoint, as one JSON array.
