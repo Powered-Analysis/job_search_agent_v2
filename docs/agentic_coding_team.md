@@ -218,7 +218,6 @@ The first infrastructure issue proves that `turso_serverless` connects to the co
 | Outside world | Replaced at |
 |---|---|
 | HTTP (ATS fetches, posting pages, the Perplexity runner) | an injected `httpx` transport |
-| Gemini | the Gemini client's replaceable point (`XC-9`) |
 | Claude / Antigravity | the shared agent loop (`XC-12`), the app's only call into the Claude Agent SDK and Antigravity CLI (`JSA_AGY_BIN`) |
 | External tools | the env-var path overrides in PRD 06 (e.g. `JSA_GWS_BIN`) |
 | Database | the libSQL service container |
@@ -229,15 +228,15 @@ The first infrastructure issue proves that `turso_serverless` connects to the co
 
 **Live keys.** Tests never need a live key. `XC-9` requires agentic steps to be verified against real-world checks, and the FSE is the role that runs them, so only the FSE job gets live service keys:
 - `PERPLEXITY_API_KEY` is funded by prepaid credits, so spend is capped at the balance.
-- `GEMINI_API_KEY` is a paid key, because Deep Research isn't available on Gemini's free tier.
+- `GEMINI_API_KEY` is a paid key with a project spend cap, used for `antigravity-api` roles and `redline`/`refine` live checks.
 
 **Live checks run at the cheapest setting that exercises the integration.** A live check proves the app talks to a service correctly, not the quality of what comes back. The pipeline, not the model, guarantees that only live postings get through (`XC-5`), and model choice is the user's (`XC-14`). So before the FSE runs, the job copies `profile.example/` with these settings and points `JSA_PROFILE_DIR` at the copy:
 
 - **Claude** (the Claude search runner, the resume redline, refine): `claude-sonnet-5-5` at `low` effort. Not Haiku 4.5, which doesn't accept an effort setting, and the app always passes one (`XC-14`). This also leaves the team's shared Claude credential its usage headroom.
-- **Gemini:** no settings to lower, because PRD 01 pins the agent to `deep-research-preview-04-2026`, the cheaper of the two.
+- **Antigravity** (the resume redline, refine, when `live_checks.provider` is `antigravity-api`): `gemini-4-hydrogen-low` at `low` effort (`live_checks.gemini_model` / `live_checks.gemini_effort` in `team.yml`).
 - **Perplexity:** no settings to lower, because PRD 01 pins the `xhigh` preset wholesale. The prepaid balance is its only limit, so it's checked once per issue that changes the Perplexity runner.
 
-Search live checks use a 24-hour window. **A background-mode runner (Perplexity, Gemini) is checked without waiting for its research to finish**, which takes half an hour or more and proves nothing more about the integration. The FSE starts one search, confirms from its output that the run was created and polled, then interrupts it with SIGINT (`timeout -s INT <seconds> uv run jsa search …`). The runner then cancels the remote run, which the FSE also confirms. The FSE waits for a search to finish only when its issue changes how the finished response is read.
+Search live checks use a 24-hour window. **A background-mode runner (Perplexity) is checked without waiting for its research to finish**, which takes half an hour or more and proves nothing more about the integration. The FSE starts one search, confirms from its output that the run was created and polled, then interrupts it with SIGINT (`timeout -s INT <seconds> uv run jsa search …`). The runner then cancels the remote run, which the FSE also confirms. The FSE waits for a search to finish only when its issue changes how the finished response is read.
 
 If a live check fails because of what the model returned, rather than because of the integration, the FSE reruns it once at `profile.example/`'s own settings before treating it as a bug. A weaker model's messier output is never a reason to loosen validation: PRD 01 requires an unparseable response to raise an error and every invalid posting to be dropped and counted.
 
@@ -245,19 +244,13 @@ Judging output quality is the owner's job after deployment (see [Completion](#co
 
 That copy is the only profile live checks run with, so their content is `profile.example/`'s fictional candidate, which PRD 06 requires. CI never has the owner's gitignored `profile/`, and live-check output goes into public PR descriptions ([convention 8](conventions.md#8-nothing-private-in-a-public-repository)).
 
-The FSE job passes the team's Claude credentials to the shell under harness-only names: `FSE_CLAUDE_OAUTH_TOKEN` and `FSE_ANTHROPIC_API_KEY`. When running a Claude live check, the FSE starts the command with whichever one is non-empty:
+The FSE job passes the team's Claude credentials to the shell under harness-only names: `FSE_CLAUDE_OAUTH_TOKEN` and `FSE_ANTHROPIC_API_KEY`. Which live-check provider runs is configured explicitly in `team.yml` (`.live_checks.provider // .roles.fse.provider // .default_provider`), never inferred from environment variables:
 
-```
-CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa search --search-family charter --agent claude --window-hours 24
-```
+- `claude-oauth`: the FSE starts Claude commands with `CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa …`.
+- `claude-api`: the FSE starts Claude commands with `ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa …`.
+- `antigravity-api`: `GEMINI_API_KEY` is already in the environment, so the FSE runs `redline`/`refine` live checks directly as `uv run jsa …` and notes skipped Claude-only checks in the PR's **Live checks** section.
 
-or, when only `FSE_ANTHROPIC_API_KEY` is set:
-
-```
-ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa search --search-family charter --agent claude --window-hours 24
-```
-
-The app then inherits its credential from the environment, as `XC-1` specifies, and the shell expands the variable, so the value never appears in a transcript. The FSE never prints either variable. In a Gemini-only setup (both Claude variables empty), `scripts/live_profile.sh` sets `[agents.redline]` and `[agents.refine]` to `antigravity-api`, the FSE runs those live checks with `GEMINI_API_KEY`, and notes skipped Claude-only checks in the PR's **Live checks** section. Live ATS fetches need no key.
+The app then inherits its credential from the environment, as `XC-1` specifies, and the shell expands the variable, so the value never appears in a transcript. The FSE never prints either Claude variable. Live ATS fetches need no key.
 
 Live job postings are text anyone can write, so the FSE reads untrusted content during real-world checks. The boundary that contains this is `FSE_TOKEN`'s scope: the FSE can't merge, push to `main`, or change workflows.
 
