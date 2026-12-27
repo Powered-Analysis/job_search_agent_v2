@@ -1,3 +1,4 @@
+import ast
 import os
 import subprocess
 import tomllib
@@ -186,3 +187,42 @@ def test_env_example_has_no_secret_values():
     for line in (REPO_ROOT / ".env.example").read_text().splitlines():
         if line.startswith("TURSO_AUTH_TOKEN="):
             assert line == "TURSO_AUTH_TOKEN="
+
+
+def test_google_genai_is_not_a_dependency_or_imported_in_src():
+    deps = _pyproject()["project"]["dependencies"]
+    dep_names = {
+        dep.split("[")[0]
+        .split("<")[0]
+        .split(">")[0]
+        .split("=")[0]
+        .split("!")[0]
+        .split("~")[0]
+        .split(";")[0]
+        .strip()
+        .lower()
+        .replace("_", "-")
+        for dep in deps
+    }
+    assert "google-genai" not in dep_names
+
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    lock_names = {
+        pkg.get("name", "").lower().replace("_", "-") for pkg in lock.get("package", [])
+    }
+    assert "google-genai" not in lock_names
+
+    for path in (REPO_ROOT / "src").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".")[0] not in {"google", "genai"}, (
+                        path,
+                        alias.name,
+                    )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".")[0] not in {"google", "genai"}, (
+                    path,
+                    node.module,
+                )

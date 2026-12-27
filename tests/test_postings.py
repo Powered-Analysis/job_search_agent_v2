@@ -493,3 +493,49 @@ def test_a_migrated_table_gets_the_same_column_as_a_fresh_one(db_url):
     conn.close()
     assert migrated == fresh
     assert ("role_family", "TEXT", 0, None) in fresh
+
+
+def test_historical_gemini_rows_remain_valid_and_queryable(conn):
+    url = unique_url("https://job-boards.greenhouse.io/acme/jobs/")
+    posting_id = db.insert_posting(
+        conn,
+        company="Historical Labs",
+        title="Staff Analyst",
+        url=url,
+        search_agent="gemini",
+    )
+    assert isinstance(posting_id, int)
+    db.record_finding(
+        conn,
+        run_date="2026-01-15",
+        search_family="analytics",
+        agent="gemini",
+        canonical_url=url,
+        window_hours=24,
+        rank=1,
+        verification="verified",
+        ats_date="2026-01-14T00:00:00.000Z",
+        ats_date_kind="updated",
+        model="deep-research-preview-04-2026",
+        effort=None,
+    )
+    assert any(row[0] == posting_id for row in db.review_backlog(conn))
+    assert db.find_posting(conn, url) == (posting_id, None, True, None)
+
+    db.record_decision(conn, url, "Apply", "solid historical match", "Data Analysis")
+    assert db.posting_by_id(conn, posting_id) is not None
+    assert [job.id for job in db.packet_queue(conn, posting_id)] == [posting_id]
+    assert [entry.id for entry in db.tracker_queue(conn, posting_id)] == [posting_id]
+    assert [
+        (target.job.id, target.search_agent)
+        for target in db.refetch_targets(conn, posting_id=posting_id)
+    ] == [(posting_id, "gemini")]
+    assert any(
+        item.id == posting_id
+        and item.decision == "Apply"
+        and item.search_agent == "gemini"
+        and item.found_by == ("analytics",)
+        for item in db.decided_postings(conn)
+    )
+    db.mark_tracked(conn, posting_id)
+    assert db.tracker_queue(conn, posting_id) == []

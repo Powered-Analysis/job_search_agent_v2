@@ -1,5 +1,6 @@
 """`jsa search` with the Perplexity runner (issue #7; PRD 01 "Runners", "Idempotent capture pipeline", "Run telemetry"; PRD 02 `search_findings`, `search_runs`)."""
 
+import importlib
 import itertools
 import json
 import logging
@@ -13,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-from conftest import drop_all_tables, raw_connect
+from conftest import REPO_ROOT, drop_all_tables, raw_connect
 from profile_helpers import copy_example
 from search_helpers import Jump
 
@@ -446,6 +447,19 @@ def test_an_unknown_agent_is_refused(world, monkeypatch, capsys, agent):
     assert code != 0
     assert "invalid choice" in err
     assert world.web.requests == []
+
+
+def test_gemini_search_module_and_runner_are_removed(monkeypatch, capsys):
+    assert not (REPO_ROOT / "src" / "jsa" / "gemini.py").exists()
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("jsa.gemini")
+    assert set(search.RUNNERS) == {"perplexity", "claude"}
+    monkeypatch.setattr(sys, "argv", ["jsa", "search", "--help"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    help_text = capsys.readouterr().out
+    assert "perplexity" in help_text and "claude" in help_text
+    assert "gemini" not in help_text.lower()
 
 
 # --- the Perplexity request ------------------------------------------------------

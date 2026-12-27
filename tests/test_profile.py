@@ -23,9 +23,11 @@ from profile_helpers import (
     write_config_toml,
     write_search_toml,
 )
+from pydantic import ValidationError
 
 from jsa.errors import JsaError
 from jsa.profile import (
+    ScheduledSearch,
     load_config,
     load_search_config,
     profile_dir,
@@ -173,6 +175,26 @@ def test_the_example_search_toml_names_the_pinned_perplexity_preset():
 def test_the_example_search_toml_has_no_gemini_runner_table():
     text = (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
     assert "gemini" not in tomllib.loads(text).get("runners", {})
+
+
+def test_the_example_search_toml_schedules_only_perplexity_and_claude():
+    schedule = tomllib.loads(
+        (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
+    )["schedule"]
+    agents = {entry["agent"] for day in schedule.values() for entry in day}
+    assert agents == {"perplexity", "claude"}
+
+
+def test_scheduled_search_model_restricts_agent_to_perplexity_and_claude():
+    for valid in ("perplexity", "claude"):
+        assert (
+            ScheduledSearch(
+                search_family="analytics", agent=valid, window_hours=24
+            ).agent
+            == valid
+        )
+    with pytest.raises(ValidationError):
+        ScheduledSearch(search_family="analytics", agent="gemini", window_hours=24)
 
 
 def test_the_example_config_toml_names_the_recommended_redline_and_refine_models():

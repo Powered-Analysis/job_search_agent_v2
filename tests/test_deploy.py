@@ -1737,6 +1737,37 @@ def test_env_example_holds_no_real_looking_secrets():
             assert not re.search(r"sk-|eyJ|AIza", match.group(2))
 
 
+def test_env_example_documents_gemini_api_key_for_local_antigravity_only():
+    assignment = re.compile(r"^#?\s*GEMINI_API_KEY=")
+    (block,) = [
+        b for b in env_example_blocks() if any(assignment.match(line) for line in b)
+    ]
+    comment = "\n".join(line for line in block if line.startswith("#")).lower()
+    assert "antigravity-api" in comment
+    assert "redline" in comment and "refine" in comment
+    assert "search" not in comment and "fly" not in comment
+
+
+def test_readme_documents_gemini_api_key_for_local_redline_refine_not_search():
+    text = README.read_text(encoding="utf-8")
+    match = re.search(
+        r"\*\*Search model keys\*\*.*?(?=\n-\s+\*\*|\n###)", text, flags=re.DOTALL
+    )
+    assert match, "README.md has no Search model keys bullet"
+    search_keys_section = match.group(0)
+    assert "claude" in search_keys_section and "perplexity" in search_keys_section
+    assert "gemini" not in search_keys_section.lower()
+
+    gemini_row = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("|") and "GEMINI_API_KEY" in line
+    )
+    assert "antigravity-api" in gemini_row
+    assert "redline" in gemini_row and "refine" in gemini_row
+    assert "| yes | no |" in gemini_row
+
+
 def secrets_json(*names: str) -> str:
     return json.dumps([{"name": name} for name in names])
 
