@@ -226,6 +226,44 @@ def test_capture_jd_does_not_change_decision_or_identity(conn):
     )
 
 
+def test_supply_jd_persists_when_null_without_touching_title_or_location(conn):
+    posting_id, _ = _insert(conn, title="Original Title")
+    conn.execute(
+        "UPDATE postings SET location = 'Boston, MA' WHERE id = ?", (posting_id,)
+    )
+    before = _row(conn, posting_id, "title, title_slug, location")
+    db.supply_jd(conn, posting_id, "# Recovered\n\nFull description.")
+    assert _row(conn, posting_id, "jd_markdown") == (
+        "# Recovered\n\nFull description.",
+    )
+    assert _row(conn, posting_id, "title, title_slug, location") == before
+
+
+def test_supply_jd_never_overwrites_existing_jd_markdown(conn):
+    posting_id, _ = _insert(conn, title="Original Title")
+    db.capture_jd(
+        conn,
+        posting_id,
+        jd_markdown="Existing JD",
+        location="Remote",
+        title="ATS Title",
+    )
+    db.supply_jd(conn, posting_id, "Recovered JD")
+    assert _row(conn, posting_id, "jd_markdown, title, location") == (
+        "Existing JD",
+        "ATS Title",
+        "Remote",
+    )
+
+
+def test_supply_jd_only_touches_its_own_row(conn):
+    first, _ = _insert(conn, title="One")
+    second, _ = _insert(conn, title="Two")
+    before = _row(conn, second, "title, title_slug, jd_markdown, location")
+    db.supply_jd(conn, first, "Recovered JD")
+    assert _row(conn, second, "title, title_slug, jd_markdown, location") == before
+
+
 # --- role families (PRD 02 "The postings table", "Query surface") ------------------
 
 
