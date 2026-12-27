@@ -71,8 +71,30 @@ def canonicalize_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), host, parts.path.rstrip("/"), query, ""))
 
 
+def fetchable_url(url: str | None) -> str | None:
+    """Return the stripped URL when it is an HTTP(S) URL with a host, else None."""
+    target = (url or "").strip()
+    if not target or any(ord(c) < 32 or ord(c) == 127 for c in target):
+        return None
+    try:
+        parts = urlsplit(target)
+        port = parts.port
+    except ValueError:
+        return None
+    if (
+        parts.scheme.lower() not in {"http", "https"}
+        or not parts.hostname
+        or (port is not None and not 0 <= port <= 65535)
+    ):
+        return None
+    return target
+
+
 def is_aggregator(url: str) -> bool:
-    host = (urlsplit(url.strip()).hostname or "").lower()
+    try:
+        host = (urlsplit((url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return False
     return any(
         host == domain or host.endswith(f".{domain}") for domain in _AGGREGATOR_DOMAINS
     )

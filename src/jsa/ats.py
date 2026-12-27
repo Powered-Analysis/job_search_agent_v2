@@ -39,7 +39,10 @@ _PLATFORMS = (
 
 
 def resolve_ats(url: str) -> AtsRef | None:
-    parts = urlsplit(url.strip())
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return None
     host = (parts.hostname or "").lower()
     path = parts.path.rstrip("/")
     for platform, hosts, pattern in _PLATFORMS:

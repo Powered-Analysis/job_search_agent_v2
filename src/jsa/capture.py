@@ -12,6 +12,7 @@ from markdownify import markdownify
 from jsa.ats import AtsRef, ashby_board_url, rippling_detail_url
 from jsa.errors import JsaError
 from jsa.http import get_json, get_lever_json
+from jsa.urls import fetchable_url
 
 
 class CaptureError(JsaError):
@@ -453,10 +454,13 @@ def capture_page(
 ) -> Capture:
     """Read the posting page's `JobPosting` data; `page_html` is a page verification already fetched."""
     if page_html is None:
+        target = fetchable_url(url)
+        if target is None:
+            raise CaptureError(f"page capture failed: unfetchable URL {url!r}")
         try:
-            response = client.get(url)
+            response = client.get(target)
             response.raise_for_status()
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
             raise _failure("page", error) from error
         page_html = response.text
     return _page_capture(page_html)
