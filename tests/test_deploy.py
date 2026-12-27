@@ -1768,6 +1768,51 @@ def test_readme_documents_gemini_api_key_for_local_redline_refine_not_search():
     assert "| yes | no |" in gemini_row
 
 
+def test_readme_has_no_leftover_inbox_documentation():
+    text = README.read_text(encoding="utf-8")
+    assert "inbox" not in text.lower()
+    assert "JSA_INBOX_GWS_CREDENTIALS" not in text
+    assert "JSA_GWS_CREDENTIALS" not in text
+    assert "Google Drive" not in text
+
+
+def test_readme_walkthrough_deploy_is_step_7_and_day_to_day_has_no_inbox():
+    section = readme_walkthrough()
+    assert "### 7. Deploy" in section
+    assert "### 8." not in section
+
+    text = README.read_text(encoding="utf-8")
+    claude_row = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("|")
+        and "CLAUDE_CODE_OAUTH_TOKEN" in line
+        and "ANTHROPIC_API_KEY" in line
+    )
+    assert "| yes | no |" in claude_row
+
+    day_match = re.search(
+        r"^##\s+Day to day\s*$(.*?)(?=^##\s|\Z)",
+        text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert day_match, "README.md has no 'Day to day' section"
+    day_section = day_match.group(1)
+    assert "jsa inbox" not in day_section
+    for command in (
+        "jsa review",
+        "jsa revise",
+        "jsa add",
+        "jsa generate",
+        "jsa packet",
+        "jsa track",
+        "jsa refetch",
+        "jsa refine",
+        "jsa search",
+    ):
+        assert command in day_section
+
+
 def secrets_json(*names: str) -> str:
     return json.dumps([{"name": name} for name in names])
 
