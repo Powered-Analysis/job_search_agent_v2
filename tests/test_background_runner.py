@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from jsa import gemini, perplexity, runners
+from jsa import perplexity, runners
 from jsa.runners import (
     POLL_SECONDS,
     BackgroundRunner,
@@ -79,25 +79,19 @@ class Scripted(BackgroundRunner):
 # --- one definition, two users -----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "runner", [perplexity.PerplexityRunner, gemini.GeminiAgentRunner]
-)
+@pytest.mark.parametrize("runner", [perplexity.PerplexityRunner])
 def test_each_provider_runner_is_a_background_runner(runner):
     assert issubclass(runner, BackgroundRunner)
 
 
-@pytest.mark.parametrize(
-    "runner", [perplexity.PerplexityRunner, gemini.GeminiAgentRunner]
-)
+@pytest.mark.parametrize("runner", [perplexity.PerplexityRunner])
 @pytest.mark.parametrize("name", POLICY)
 def test_neither_provider_runner_redefines_the_policy(runner, name):
     assert name not in vars(runner)
     assert getattr(runner, name) is getattr(BackgroundRunner, name)
 
 
-@pytest.mark.parametrize(
-    "runner", [perplexity.PerplexityRunner, gemini.GeminiAgentRunner]
-)
+@pytest.mark.parametrize("runner", [perplexity.PerplexityRunner])
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_each_provider_runner_supplies_the_four_provider_operations(runner, name):
     assert name in vars(runner)
@@ -108,8 +102,6 @@ def test_the_provider_runners_name_their_provider_and_unit():
         "Perplexity",
         "response",
     )
-    assert gemini.GeminiAgentRunner.provider == "Gemini"
-    assert gemini.GeminiAgentRunner.unit
 
 
 def test_the_reconnect_window_closing_is_a_runner_error():
@@ -122,8 +114,6 @@ def test_the_reconnect_window_closing_is_a_runner_error():
     [
         (perplexity.StreamState(), None, None),
         (perplexity.StreamState(response_id="r1", sequence_number=7), "r1", 7),
-        (gemini.StreamState(), None, None),
-        (gemini.StreamState(interaction_id="i1", last_event_id="e9"), "i1", "e9"),
     ],
 )
 def test_each_stream_state_reads_a_run_id_and_a_cursor_alike(state, run_id, cursor):
@@ -134,8 +124,6 @@ def test_each_stream_state_reads_a_run_id_and_a_cursor_alike(state, run_id, curs
 def test_a_stream_state_that_ended_reports_it_to_the_driver():
     assert perplexity.StreamState(status="completed").ended
     assert not perplexity.StreamState(status="in_progress").ended
-    assert gemini.StreamState(status="completed").ended
-    assert not gemini.StreamState(status="in_progress").ended
 
 
 # --- the shared policy -----------------------------------------------------------------

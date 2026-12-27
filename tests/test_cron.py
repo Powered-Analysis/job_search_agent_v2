@@ -57,7 +57,7 @@ NEW_YORK = schedule_toml(
     "07:00",
     {
         "monday": [("perplexity", 72, "analytics"), ("claude", 48, "charter")],
-        "tuesday": [("gemini", 24)],
+        "tuesday": [("perplexity", 24)],
     },
 )
 

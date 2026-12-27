@@ -65,6 +65,10 @@ def soffice_bin() -> str:
     return os.environ.get("JSA_SOFFICE_BIN") or "soffice"
 
 
+def chrome_bin() -> str | None:
+    return os.environ.get("JSA_CHROME_BIN") or None
+
+
 def generate_workers() -> int:
     raw = os.environ.get("JSA_GENERATE_WORKERS") or "3"
     try:

@@ -1,5 +1,7 @@
 """`jsa generate` (PRD 04 "Redline"): re-check, build the packet, write the redline, track the row."""
 
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from datetime import date
@@ -8,6 +10,9 @@ from pathlib import Path
 import httpx
 
 from jsa import db
+from jsa.ats import resolve_ats
+from jsa.browser import render_page_html
+from jsa.capture import CaptureError, capture_from_html, capture_posting
 from jsa.config import generate_workers
 from jsa.docx_pdf import ensure_pdf
 from jsa.errors import JsaError, one_line
@@ -31,6 +36,8 @@ from jsa.redline import edits_applied, parse_skills, redline_resume
 from jsa.tracker import append_tracked, flag_unassigned, today
 from jsa.verify import CLOSED_OUTCOMES, Verifier, recheck
 
+_BROWSER_LOCK = threading.Lock()
+
 
 def _job_description(job: db.PacketJob, directory: Path) -> str | None:
     """The row's JD, else a hand-filled `job_posting.md`; None when there is neither."""
@@ -40,6 +47,37 @@ def _job_description(job: db.PacketJob, directory: Path) -> str | None:
         return (directory / JOB_POSTING).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+
+
+def _recover_jd(
+    client: httpx.Client,
+    job: db.PacketJob,
+    browser_render: Callable[[str], str],
+) -> str | None:
+    """Two-tier local missing-JD recovery (PRD 04): retry capture_posting, else headless browser."""
+    if not (job.url or "").strip():
+        print(
+            f"warning: posting {job.id}: could not recover job description: empty URL"
+        )
+        return None
+    try:
+        captured = capture_posting(client, job.url, resolve_ats(job.url))
+    except CaptureError as tier1_error:
+        try:
+            # Serialize Chrome launches so JSA_GENERATE_WORKERS threads never spawn multiple instances at once.
+            with _BROWSER_LOCK:
+                rendered_html = browser_render(job.url)
+            captured = capture_from_html(rendered_html)
+        except CaptureError as tier2_error:
+            print(
+                f"warning: posting {job.id}: could not recover job description: "
+                f"{one_line(tier1_error)}; {one_line(tier2_error)}"
+            )
+            return None
+    # A fresh connection: thread-safe and autocommitting (XC-8) without sharing the outer connection.
+    with closing(db.connect()) as conn:
+        db.supply_jd(conn, job.id, captured.jd_markdown)
+    return captured.jd_markdown
 
 
 def _build_redline(
@@ -83,6 +121,8 @@ def build_packet(
     redline: AgentSettings,
     *,
     rewrite: bool,
+    client: httpx.Client | None = None,
+    browser_render: Callable[[str], str] = render_page_html,
 ) -> bool:
     """Complete the packet and its redline; False when it must stay untracked for lack of a JD."""
     directory, copy = packet_paths(config, job)
@@ -95,7 +135,13 @@ def build_packet(
     if not edits_file.exists():
         job_description = _job_description(job, directory)
         if not (job_description or "").strip():
-            return False
+            # PRD 04: only recover when DB jd_markdown is NULL, no hand-filled job_posting.md exists, and client is supplied.
+            if job.jd_markdown is not None or client is None:
+                return False
+            job_description = _recover_jd(client, job, browser_render)
+            if not (job_description or "").strip():
+                return False
+            (directory / JOB_POSTING).write_text(job_description, encoding="utf-8")
         _build_redline(job_description, job, directory, copy, redline, sources.skills)
     elif not edits_applied(edits_file):
         # Re-entry: the redline finished, but the run died before the unchanged copy's PDF.
@@ -121,12 +167,19 @@ def track_posting(spreadsheet_id: str, added: date, posting_id: int) -> None:
             append_tracked(conn, spreadsheet_id, added, entry)
 
 
-def generate(client: httpx.Client, posting_id: int | None, *, dry_run: bool) -> None:
+def generate(
+    client: httpx.Client,
+    posting_id: int | None,
+    *,
+    dry_run: bool,
+    browser_render: Callable[[str], str] | None = None,
+) -> None:
     sources = packet_sources()
     spreadsheet_id = tracker_spreadsheet_id()
     config = load_config()
     redline = redline_settings(config)
     workers = generate_workers()
+    renderer = browser_render or render_page_html
     conn = db.connect()
     queue = flag_unassigned(db.packet_queue(conn, posting_id), sources.role_families)
     if dry_run:
@@ -152,6 +205,8 @@ def generate(client: httpx.Client, posting_id: int | None, *, dry_run: bool) -> 
                 sources,
                 redline,
                 rewrite=posting_id is not None,
+                client=client,
+                browser_render=renderer,
             ): job
             for job in queue
         }
