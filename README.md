@@ -18,6 +18,9 @@ git clone <this repository> && cd job_search_agent_v2
 uv sync
 ```
 
+Optionally install Playwright (`uv sync --extra browser`) if you have Google Chrome and want
+`jsa generate` to render JavaScript-heavy job pages locally when recovering missing JDs.
+
 ### 2. Create your accounts and keys
 
 Do this once; step 3 puts the keys in `.env`.
@@ -290,7 +293,7 @@ For what "production" means and when to run locally versus on Fly, see [PRD 06's
 Fly's login (`fly auth login`) stays on your machine, and so does your own `gws` login. Google
 credentials leave it only as the inbox app's two exported ones, each scoped to its one job.
 
-**Local tools:** `uv`; Google Chrome (`jsa review`); the `gws` CLI, signed in with `gws auth login`
+**Local tools:** `uv`; Google Chrome (`jsa review`, and optional local missing-JD recovery in `jsa generate` via `uv sync --extra browser` and optional `JSA_CHROME_BIN`); the `gws` CLI, signed in with `gws auth login`
 (while the OAuth consent screen is in testing status the token expires after 7 days; publish it, or
 sign in again when `jsa track` reports exit code 2); `flyctl` (`jsa deploy`); LibreOffice (`soffice`, override `JSA_SOFFICE_BIN`; renders the resume and cover letter PDFs); Google Drive for Desktop (with the inbox, `packets_dir` mirrors the Drive packets folder); Microsoft Word (reviewing the redline); the Claude Code CLI (the local Claude commands).
 

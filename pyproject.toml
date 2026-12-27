@@ -16,6 +16,11 @@ dependencies = [
     "turso-serverless",
 ]
 
+[project.optional-dependencies]
+browser = [
+    "playwright>=1.50",
+]
+
 [project.scripts]
 jsa = "jsa.cli:main"
 

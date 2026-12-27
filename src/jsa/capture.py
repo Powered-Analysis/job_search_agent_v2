@@ -2,6 +2,7 @@
 
 import html
 import json
+import re
 from dataclasses import dataclass
 
 import httpx
@@ -81,6 +82,153 @@ def _build(
         (title or "").strip() or None,
         normalize_location(location),
         company,
+    )
+
+
+_NON_CONTENT_TAGS = (
+    "script",
+    "style",
+    "noscript",
+    "svg",
+    "iframe",
+    "nav",
+    "footer",
+    "header",
+    "aside",
+    "form",
+)
+_MIN_MAIN_MARKDOWN_CHARS = 100
+_CHALLENGE_TITLES = (
+    "just a moment...",
+    "attention required! | cloudflare",
+    "pardon our interruption",
+    "human verification",
+    "verify you are human",
+    "are you a robot?",
+    "access denied",
+    "security check",
+    "ddos-guard",
+)
+_CHALLENGE_MARKERS = (
+    "/cdn-cgi/challenge-platform/",
+    'id="cf-challenge-running"',
+    "id='cf-challenge-running'",
+    'id="challenge-running"',
+    "id='challenge-running'",
+    "cf-browser-verification",
+    'id="px-captcha"',
+    "id='px-captcha'",
+    "geo.captcha-delivery.com",
+    "_incapsula_resource",
+)
+_CHALLENGE_PHRASES = (
+    "verify you are human",
+    "checking if the site connection is secure",
+    "checking your browser before accessing",
+    "enable javascript and cookies to continue",
+    "please complete the security check",
+    "pardon our interruption",
+    "unusual traffic from your computer network",
+    "sorry, you have been blocked",
+    "access to this page has been denied",
+)
+_CHALLENGE_TEXT_MAX_CHARS = 2_000
+
+
+def detect_challenge(markup: str, *, title: str | None = None) -> str | None:
+    """Return a short reason if `markup` is an anti-bot or CAPTCHA interstitial, else None. Pure (XC-9)."""
+    raw = markup.lower()
+    for marker in _CHALLENGE_MARKERS:
+        if marker in raw:
+            return marker
+    soup = BeautifulSoup(markup, "html.parser")
+    page_title = (
+        (
+            title
+            if title is not None
+            else (soup.title.get_text(strip=True) if soup.title else "")
+        )
+        .strip()
+        .lower()
+    )
+    for item in _CHALLENGE_TITLES:
+        if page_title == item or page_title.startswith(item):
+            return f"title {page_title!r}"
+    for tag in soup.find_all(("script", "style", "noscript")):
+        if not tag.decomposed:
+            tag.decompose()
+    visible = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
+    if len(visible) < _CHALLENGE_TEXT_MAX_CHARS:
+        lowered = visible.lower()
+        for phrase in _CHALLENGE_PHRASES:
+            if phrase in lowered:
+                return phrase
+    return None
+
+
+def _clean_markdown(markup: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", html_to_markdown(markup)).strip()
+
+
+def _text_length(markdown: str) -> int:
+    return len(re.sub(r"\s+", " ", markdown).strip())
+
+
+def extract_main_markdown(markup: str) -> str | None:
+    """Strip chrome, prefer `<main>`, `<article>`, or `[role="main"]` when substantial, else `<body>`. Pure (XC-9)."""
+    if not markup or not markup.strip():
+        return None
+    soup = BeautifulSoup(markup, "html.parser")
+    for tag in soup.find_all(_NON_CONTENT_TAGS):
+        if not tag.decomposed:
+            tag.decompose()
+    candidates: list[Tag] = []
+    seen: set[int] = set()
+    for candidate in (
+        *soup.find_all("main"),
+        *soup.find_all(attrs={"role": "main"}),
+        *soup.find_all("article"),
+    ):
+        if id(candidate) not in seen:
+            seen.add(id(candidate))
+            candidates.append(candidate)
+    best: str | None = None
+    best_len = 0
+    for candidate in candidates:
+        md = _clean_markdown(str(candidate))
+        length = _text_length(md)
+        if length >= _MIN_MAIN_MARKDOWN_CHARS and length > best_len:
+            best = md
+            best_len = length
+    if best is not None:
+        return best
+    root = soup.body or soup
+    md = _clean_markdown(str(root))
+    if _text_length(md) < _MIN_MAIN_MARKDOWN_CHARS:
+        return None
+    return md
+
+
+def capture_from_html(markup: str) -> Capture:
+    """Extract a posting from rendered HTML: `JobPosting` first, else `extract_main_markdown`. Pure (XC-9)."""
+    posting = extract_job_posting(markup)
+    if posting is not None and posting.jd_markdown:
+        return _build(
+            posting.jd_markdown,
+            posting.title,
+            posting.location,
+            posting.company,
+        )
+    if reason := detect_challenge(markup):
+        raise CaptureError(f"blocked by anti-bot challenge ({reason})")
+    markdown = extract_main_markdown(markup)
+    if not markdown:
+        raise CaptureError("the rendered page yielded no usable job description")
+    return Capture(
+        jd_markdown=markdown,
+        title=posting.title if posting else None,
+        location=posting.location if posting else None,
+        company=posting.company if posting else None,
     )
 
 
