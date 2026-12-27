@@ -1,12 +1,14 @@
 """`jsa search` with the Perplexity runner (issue #7; PRD 01 "Runners", "Idempotent capture pipeline", "Run telemetry"; PRD 02 `search_findings`, `search_runs`)."""
 
 import importlib
+import inspect
 import itertools
 import json
 import logging
 import sys
 import threading
 import time
+from collections import Counter
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -1611,6 +1613,32 @@ def test_a_run_with_only_malformed_postings_warns_with_the_count(
     assert "malformed" in row["warnings"].lower()
     assert "2" in row["warnings"]
     assert summary_of(out)["malformed"] == "2"
+
+
+def test_warnings_accepts_only_summary_and_no_date_platforms_with_no_cost_estimate_branch():
+    assert tuple(inspect.signature(search._warnings).parameters) == (
+        "summary",
+        "no_date_platforms",
+    )
+    assert (
+        search._warnings(
+            search.Summary("analytics", "perplexity", cost=1.25), Counter()
+        )
+        == []
+    )
+    warnings = search._warnings(
+        search.Summary(
+            "analytics",
+            "claude",
+            cost=0.5,
+            verified_no_date=1,
+            reachable_no_date=2,
+            malformed=1,
+        ),
+        Counter({"lever": 1}),
+    )
+    assert len(warnings) == 3
+    assert all("cost" not in line.lower() for line in warnings)
 
 
 def test_a_successful_search_leaves_a_closed_hand_run_row_with_a_json_summary(

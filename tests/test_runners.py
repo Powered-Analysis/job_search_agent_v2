@@ -6,10 +6,11 @@ is that a blocked read cannot outlast the ceiling.
 
 import threading
 import time
+from dataclasses import fields
 
 import pytest
 
-from jsa.runners import Deadline, WallClockExceeded, within
+from jsa.runners import Deadline, RunnerResult, WallClockExceeded, within
 
 CEILING = 0.4
 # "Within a few seconds of the ceiling" (issue #30), with room for a loaded CI machine.
@@ -134,3 +135,16 @@ def test_a_slow_source_that_finishes_in_time_is_not_cut_short():
             yield event
 
     assert list(within(slow(), Deadline(30))) == ["a", "b", "c"]
+
+
+def test_runner_result_carries_only_text_model_effort_and_cost():
+    assert [f.name for f in fields(RunnerResult)] == [
+        "text",
+        "model",
+        "effort",
+        "cost",
+    ]
+    result = RunnerResult("{}", "anthropic/claude-opus-5-5", None, 1.25)
+    assert not hasattr(result, "cost_is_estimate")
+    with pytest.raises(TypeError):
+        RunnerResult("{}", None, None, None, cost_is_estimate=True)
