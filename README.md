@@ -26,8 +26,7 @@ Do this once; step 3 puts the keys in `.env`.
   and `turso db tokens create` (the auth token).
 - **Search model keys**, one for each agent your schedule uses:
   - `claude`: an Anthropic Console API key (`JSA_SEARCH_ANTHROPIC_API_KEY`);
-  - `perplexity`: a Perplexity API key (`PERPLEXITY_API_KEY`);
-  - `gemini`: a Google AI Studio key (`GEMINI_API_KEY`).
+  - `perplexity`: a Perplexity API key (`PERPLEXITY_API_KEY`).
 - **Credentials for local `redline` and `refine`**, matching the `provider` you set on `[agents.redline]` and `[agents.refine]` in `profile/config.toml`:
   - `claude-oauth`: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`);
   - `claude-api`: `ANTHROPIC_API_KEY`;
@@ -154,11 +153,11 @@ fly apps create <app>
 ```
 
 Put the app name and a region in `[fly]` of `profile/config.toml`. Then stage the cloud's secrets
-from `.env`. The cloud runs search alone, so only these five keys go, never your local Claude
+from `.env`. The cloud runs search alone, so only these four keys go, never your local Claude
 credential or machine-local overrides. The `=.` skips any key you left empty:
 
 ```sh
-grep -E '^(TURSO_DATABASE_URL|TURSO_AUTH_TOKEN|JSA_SEARCH_ANTHROPIC_API_KEY|PERPLEXITY_API_KEY|GEMINI_API_KEY)=.' .env | fly secrets import --stage -a <app>
+grep -E '^(TURSO_DATABASE_URL|TURSO_AUTH_TOKEN|JSA_SEARCH_ANTHROPIC_API_KEY|PERPLEXITY_API_KEY)=.' .env | fly secrets import --stage -a <app>
 ```
 
 `jsa deploy` never sets secrets; this step is always yours.
@@ -268,22 +267,24 @@ never runs), and when a refine proposal is pending (it will not ship).
 
 ## Setup inventory
 
-**Accounts:** Turso (database); Fly.io (hosting); Perplexity, Google AI Studio, or an Anthropic
-Console key, for each search agent you schedule; Anthropic auth for the local Claude commands. For
-the inbox: a Gmail account used only as the jobs mailbox, a second Fly app, and the Google Cloud
-project's OAuth consent screen published to production.
+**Accounts:** Turso (database); Fly.io (hosting); Perplexity or an Anthropic Console key, for each
+search agent you schedule; credentials for local `redline`/`refine` matching the `provider` you
+configured (`claude setup-token`, Anthropic API key, Google AI Studio `GEMINI_API_KEY`, or
+`agy login`). For the inbox: a Gmail account used only as the jobs mailbox, a second Fly app, and
+the Google Cloud project's OAuth consent screen published to production.
 
 **Where each secret lives:**
 
 | Secret | Local `.env` | Fly secrets |
 |---|---|---|
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | yes | yes |
-| `PERPLEXITY_API_KEY`, `GEMINI_API_KEY`, `JSA_SEARCH_ANTHROPIC_API_KEY` (each if its agent is used) | yes | yes |
+| `PERPLEXITY_API_KEY`, `JSA_SEARCH_ANTHROPIC_API_KEY` (each if its agent is used) | yes | yes |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` (one, never both) | yes | inbox app only |
 | `JSA_GWS_CREDENTIALS`, `JSA_INBOX_GWS_CREDENTIALS` (with the inbox) | yes | inbox app only |
+| `GEMINI_API_KEY` (local `antigravity-api` `redline`/`refine`) | yes | no |
 
 Fly secrets belong to one app each. Step 6 stages the search app's from the first two rows;
-step 7 stages the inbox app's from the rest and the first row's Turso pair.
+step 7 stages the inbox app's from the next two rows and the first row's Turso pair.
 
 For what "production" means and when to run locally versus on Fly, see [PRD 06's search guidance](prds/06-platform-and-operations.md#technical-considerations).
 

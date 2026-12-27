@@ -10,7 +10,6 @@ from jsa.errors import JsaError
 SEARCH_AGENT_KEYS = {
     "perplexity": "PERPLEXITY_API_KEY",
     "claude": "JSA_SEARCH_ANTHROPIC_API_KEY",
-    "gemini": "GEMINI_API_KEY",
 }
 
 

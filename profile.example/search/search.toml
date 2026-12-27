@@ -17,7 +17,7 @@ results_per_run = 5
 
 # Each weekday lists its searches in run order. A day left out runs nothing.
 # search_family names a folder under search/ (not "shared"), whose fragments the search uses.
-# agent is "perplexity", "claude", or "gemini"; window_hours looks back from the run.
+# agent is "perplexity" or "claude"; window_hours looks back from the run.
 # Each search family's windows together cover the week, so no hours go unsearched.
 [schedule]
 monday    = [
@@ -29,7 +29,7 @@ wednesday = [{ search_family = "charter", agent = "claude", window_hours = 48 }]
 thursday  = [{ search_family = "analytics", agent = "perplexity", window_hours = 48 }]
 friday    = [
   { search_family = "analytics", agent = "perplexity", window_hours = 24 },
-  { search_family = "charter", agent = "gemini", window_hours = 48 },
+  { search_family = "charter", agent = "claude", window_hours = 48 },
 ]
 
 [runners.claude]
@@ -40,8 +40,7 @@ friday    = [
 model  = "claude-opus-5-5"
 effort = "high"
 
-# Perplexity and Gemini have no settings: Perplexity always runs the "xhigh" effort, and
-# Gemini the "deep-research-preview-04-2026" agent.
+# Perplexity has no settings: it always runs the "xhigh" preset.
 
 [verification]
 # Which postings the pipeline admits. Required.
