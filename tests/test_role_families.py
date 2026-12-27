@@ -5,7 +5,7 @@ import sys
 
 import httpx
 import pytest
-from conftest import drop_all_tables
+from conftest import REPO_ROOT, drop_all_tables
 from profile_helpers import (
     EXAMPLE_DIR,
     ROLE_FAMILIES,
@@ -13,6 +13,7 @@ from profile_helpers import (
     write_role_families,
 )
 
+import jsa.profile
 from jsa import cli, db
 from jsa.errors import JsaError
 from jsa.profile import RoleFamily, role_families, unassigned_reason
@@ -145,6 +146,44 @@ def test_role_families_with_different_tags_are_valid(profile):
     assert len(role_families()) == 3
 
 
+def test_role_family_tag_helper_is_removed():
+    assert not hasattr(jsa.profile, "role_family_tag")
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Customer Enablement", "customer-enablement"),
+        ("Data Analysis", "data  analysis"),
+        ("Data Analysis", "DATA_ANALYSIS"),
+        ("Data Analysis", "-Data Analysis-"),
+    ],
+    ids=[
+        "case-and-dash",
+        "double-space",
+        "underscore-upper",
+        "leading-trailing-dashes",
+    ],
+)
+def test_role_families_sharing_an_old_email_tag_are_valid(profile, first, second):
+    write_role_families(profile, (first, second))
+    families = role_families()
+    assert [family.name for family in families] == sorted((first, second))
+
+
+def test_readme_role_families_row_has_no_email_tag_validation_note():
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    row = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("| `profile/role_families/<name>/` |")
+    )
+    assert "email tag" not in row.lower()
+    assert "email tag" not in text.lower()
+    assert "resume.docx" in row
+    assert "cover letters" in row
+
+
 # --- the commands that need valid role families --------------------------------------
 
 BROKEN = {
@@ -268,3 +307,14 @@ def test_the_profiles_unassigned_check_names_the_row_and_prints_nothing(
 def test_the_profiles_unassigned_check_passes_a_known_role_family(capsys):
     assert unassigned_reason(41, "data", ["data", "product"]) is None
     assert capsys.readouterr().out == ""
+
+
+def test_review_accepts_role_families_that_would_have_shared_an_email_tag(
+    profile, untouched_world, monkeypatch, capsys
+):
+    write_role_families(profile, ("Data Analysis", "data-analysis"))
+    code, output = run(monkeypatch, capsys, "review")
+    assert code == 0
+    assert "email tag" not in output.lower()
+    assert "profile.example/" not in output
+    assert Quiet.asked == 0
