@@ -154,8 +154,8 @@ The FSE notes in each PR description which checks it couldn't run. The final rep
   - the report and alert thresholds, and the sender address.
 
   The workflows and scripts read it on every run. The numbers this document gives for those settings are the values the file starts with. Job time limits live in the workflow files, because GitHub Actions reads them there.
-- **`CLAUDE.md`** sits at the repository root, and every agent loads it. It holds:
-  - an `@docs/conventions.md` import line, so the owner's conventions load on every run;
+- **`AGENTS.md`** sits at the repository root, and every agent loads it (both Claude Code and Antigravity CLI). It holds:
+  - import lines for `docs/conventions.md` (`@docs/conventions.md` for Claude Code and `@[Conventions](docs/conventions.md)` for Antigravity), so the owner's conventions load on every run;
   - the commands to install, run, and test the app;
   - a **Conventions** section for conventions the team establishes.
 
@@ -493,7 +493,7 @@ Review the PR, leaving comments where appropriate. Every review comment falls in
 | Tier | Meaning | Blocks merge? |
 |---|---|---|
 | **`needs-change`** | Wrong behavior, missing acceptance criterion, broken test, a real security or data-exposure risk, or a regression. | Yes, always. |
-| **`align`** | Technically works, but deviates from a convention in [`docs/conventions.md`](conventions.md) or in `CLAUDE.md`. Cite the convention. To set a new team convention, ask the FSE to record it in `CLAUDE.md` in this PR. | Yes. Conventions exist so future diffs stay legible; drifting from them compounds. |
+| **`align`** | Technically works, but deviates from a convention in [`docs/conventions.md`](conventions.md) or in `AGENTS.md`. Cite the convention. To set a new team convention, ask the FSE to record it in `AGENTS.md` in this PR. | Yes. Conventions exist so future diffs stay legible; drifting from them compounds. |
 | **`levelup`** | A real improvement that isn't required for this PR to be correct or in scope. | No. The PM files it as a `follow-up` issue at merge; don't stall the merge on it. |
 | **`nit`** | Purely subjective: naming taste, formatting, phrasing. | No, never. If it's worth raising at all, label it a nit explicitly so it can be ignored without guilt. |
 

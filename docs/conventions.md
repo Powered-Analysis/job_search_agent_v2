@@ -1,8 +1,8 @@
 ## Code Conventions
 
-These conventions belong to the owner. Agents never edit this file; invariant 3 in `docs/agentic_coding_team.md` blocks any bot commit to `docs/`. `CLAUDE.md` imports this file, so every agent loads it on every run.
+These conventions belong to the owner. Agents never edit this file; invariant 3 in `docs/agentic_coding_team.md` blocks any bot commit to `docs/`. `AGENTS.md` imports this file, so every agent loads it on every run.
 
-`CLAUDE.md`'s own Conventions section, recorded by the team through PRs, may add conventions but never contradict these. The SA enforces both. A violation is an `align` finding, which blocks merge. Cite a convention here by number, e.g. "convention 3".
+`AGENTS.md`'s own Conventions section, recorded by the team through PRs, may add conventions but never contradict these. The SA enforces both. A violation is an `align` finding, which blocks merge. Cite a convention here by number, e.g. "convention 3".
 
 ### 1. DRY
 
@@ -36,7 +36,7 @@ Names and structure carry most of the documentation. Comments are brief, and the
 
 ### 5. Documents describe the present
 
-The README, `CLAUDE.md`, and docstrings are rewritten in place as the code changes. They contain no changelogs, "resolved" notes, or dated annotations. The git log is the archive.
+The README, `AGENTS.md`, and docstrings are rewritten in place as the code changes. They contain no changelogs, "resolved" notes, or dated annotations. The git log is the archive.
 
 ### 6. Build only what the PRDs specify
 

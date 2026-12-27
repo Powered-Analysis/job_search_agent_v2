@@ -1,4 +1,5 @@
 @docs/conventions.md
+@[Conventions](docs/conventions.md)
 
 # Job Search Agent
 
@@ -16,6 +17,8 @@ pytest and ruff are dev-only dependencies of the project.
 The app and its tests need `TURSO_DATABASE_URL`. In CI it is `http://127.0.0.1:8080`, a libSQL server container that starts empty for each job and takes no auth token.
 
 The user's profile lives in `profile/` (gitignored; `JSA_PROFILE_DIR` overrides the location). `profile.example/` is the committed copy with a fictional candidate; the app's profile loading is `src/jsa/profile.py`, and its prompt templates are in `src/jsa/templates/`.
+
+In CI, runners are ephemeral and destroyed after each job. Do not save local memory notes; record anything a later run needs on GitHub.
 
 ## Conventions
 
