@@ -16,7 +16,6 @@ from jsa.errors import JsaError
 from jsa.profile import (
     claude_settings,
     fly_settings,
-    inbox_settings,
     load_config,
     load_search_config,
     redline_settings,
@@ -40,7 +39,6 @@ def without_block(text, header):
 
 CONFIG_LOOKUPS = [
     ("fly", fly_settings),
-    ("inbox", inbox_settings),
     ("agents.redline", redline_settings),
     ("agents.refine", refine_settings),
 ]
@@ -76,14 +74,10 @@ def test_missing_claude_runner_table_names_file_table_and_example(profile):
 
 
 def test_present_tables_are_returned_not_raised(profile):
-    write_config_toml(
-        profile,
-        CONFIG_TOML + '\n[inbox]\nsenders = ["jobs@example.com"]\n',
-    )
+    write_config_toml(profile, CONFIG_TOML)
     write_search_toml(profile)
     config = load_config()
     assert fly_settings(config).app == "jsa-example"
-    assert inbox_settings(config).senders == ["jobs@example.com"]
     assert redline_settings(config).model == "claude-fable-5-1"
     assert refine_settings(config).effort == "high"
     assert claude_settings(load_search_config()).model == "claude-opus-5-5"

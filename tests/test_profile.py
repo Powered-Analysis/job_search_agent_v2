@@ -315,8 +315,10 @@ def test_a_valid_config_loads_typed_values(profile):
     assert config.tracker_spreadsheet_id == "sheet-id"
     assert config.fly.app == "jsa-example"
     assert config.fly.region == "iad"
+    assert config.agents.redline.provider == "claude-oauth"
     assert config.agents.redline.model == "claude-fable-5-1"
     assert config.agents.redline.effort == "medium"
+    assert config.agents.refine.provider == "claude-oauth"
     assert config.agents.refine.model == "claude-opus-5-5"
     assert config.agents.refine.effort == "high"
 
@@ -724,6 +726,44 @@ def test_an_invalid_config_value_raises_at_load(profile, replacements):
 def test_any_non_empty_agent_model_is_accepted_in_config(profile, model):
     config_with(profile, {'model = "claude-fable-5-1"': f'model = "{model}"'})
     assert load_config().agents.redline.model == model
+
+
+@pytest.mark.parametrize(
+    "provider",
+    ["claude-oauth", "claude-api", "antigravity-account", "antigravity-api"],
+)
+def test_all_four_agent_providers_are_accepted(profile, provider):
+    config_with(profile, {'provider = "claude-oauth"': f'provider = "{provider}"'})
+    config = load_config()
+    assert config.agents.redline.provider == provider
+    assert config.agents.refine.provider == provider
+
+
+@pytest.mark.parametrize("agent", ["redline", "refine"])
+def test_missing_agent_provider_fails_fast(profile, agent):
+    text = CONFIG_TOML.replace(
+        f'[agents.{agent}]\nprovider = "claude-oauth"\n',
+        f"[agents.{agent}]\n",
+    )
+    write_config_toml(profile, text)
+    with pytest.raises(JsaError, match="provider"):
+        load_config()
+
+
+@pytest.mark.parametrize("bad", ["openai", "claude", "antigravity", ""])
+def test_unknown_agent_provider_is_rejected(profile, bad):
+    config_with(profile, {'provider = "claude-oauth"': f'provider = "{bad}"'})
+    with pytest.raises(JsaError, match=r"config\.toml"):
+        load_config()
+
+
+def test_inbox_table_in_config_toml_is_rejected(profile):
+    write_config_toml(
+        profile,
+        CONFIG_TOML + '\n[inbox]\nsenders = ["jobs@example.com"]\n',
+    )
+    with pytest.raises(JsaError, match="inbox"):
+        load_config()
 
 
 # --- resume_skills.md (issue #132; PRD 04 "Skills section", PRD 06 "Configuration surface") ---

@@ -191,22 +191,10 @@ def dockerfile_lines() -> list[str]:
     ]
 
 
-def test_the_image_installs_libreoffice_writer_before_it_drops_to_the_jsa_user():
-    lines = dockerfile_lines()
-    installs = [
-        i for i, line in enumerate(lines) if "libreoffice-writer" in line.lower()
-    ]
-    assert len(installs) == 1
-    assert lines[installs[0]].startswith("RUN ")
-    user = next(i for i, line in enumerate(lines) if line.startswith("USER jsa"))
-    assert installs[0] < user
-
-
-def test_the_image_still_carries_the_other_inbox_tools_and_its_entrypoint():
+def test_the_image_carries_tzdata_and_cron_entrypoint_and_no_pandoc_or_typst():
     text = (REPO_ROOT / "Dockerfile").read_text()
-    for tool in ("gws", "tzdata"):
-        assert tool in text
-    for removed in ("pandoc", "typst"):
+    assert "tzdata" in text
+    for removed in ("pandoc", "typst", "gws", "libreoffice"):
         assert removed not in text.lower()
     assert any(line.startswith("ENTRYPOINT") for line in dockerfile_lines())
 

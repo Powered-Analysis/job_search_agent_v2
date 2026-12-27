@@ -51,6 +51,7 @@ CONFIG = """\
 candidate_name = "Pat Example"
 
 [agents.refine]
+provider = "claude-oauth"
 model = "claude-fable-5-1"
 effort = "low"
 """
@@ -112,8 +113,8 @@ class Refiner:
 def refiner(monkeypatch):
     stand_in = Refiner()
     monkeypatch.setattr(agent_loop, "query", stand_in.query)
-    for name in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     return stand_in
 
 

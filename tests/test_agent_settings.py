@@ -20,11 +20,13 @@ candidate_name = "Pat Example"
 tracker_spreadsheet_id = "sheet-id"
 
 [agents.redline]
+provider = "claude-oauth"
 model = "model-for-redline"
 effort = "medium"
 wall_clock_seconds = 22
 
 [agents.refine]
+provider = "claude-oauth"
 model = "model-for-refine"
 effort = "max"
 """
@@ -59,7 +61,11 @@ def without_table(name):
 def test_each_agent_gets_its_own_model_and_effort(profile, name, model, effort):
     write_config_toml(profile, CONFIG)
     settings = SETTINGS[name](load_config())
-    assert (settings.model, settings.effort) == (model, effort)
+    assert (settings.provider, settings.model, settings.effort) == (
+        "claude-oauth",
+        model,
+        effort,
+    )
 
 
 def test_the_redline_settings_carry_their_own_time_limit(profile):

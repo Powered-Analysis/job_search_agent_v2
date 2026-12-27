@@ -49,6 +49,7 @@ tracker_spreadsheet_id = "sheet-123"
 packets_dir = "{packets}"
 
 [agents.redline]
+provider = "claude-oauth"
 model = "claude-opus-5-5"
 effort = "medium"
 """
@@ -123,6 +124,7 @@ def failed(**fields) -> ResultMessage:
 def agent(monkeypatch):
     stand_in = Agent()
     monkeypatch.setattr(agent_loop, "query", stand_in.query)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     return stand_in
 
 

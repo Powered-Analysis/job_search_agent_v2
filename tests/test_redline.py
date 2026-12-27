@@ -35,7 +35,9 @@ from jsa.redline_docx import skills_section
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W}
 AUTHOR = "Claude (Redline)"
-SETTINGS = AgentSettings(model="claude-opus-5-5", effort="medium")
+SETTINGS = AgentSettings(
+    provider="claude-oauth", model="claude-opus-5-5", effort="medium"
+)
 
 PARAGRAPHS = [
     "Riley Resumeperson",
@@ -560,6 +562,7 @@ def stand_in(monkeypatch):
         state.calls.append(SimpleNamespace(prompt=prompt, options=options))
         yield result_message(result=state.reply)
 
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     monkeypatch.setattr(agent_loop, "query", query)
     return state
 

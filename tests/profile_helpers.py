@@ -63,10 +63,12 @@ app = "jsa-example"
 region = "iad"
 
 [agents.redline]
+provider = "claude-oauth"
 model = "claude-fable-5-1"
 effort = "medium"
 
 [agents.refine]
+provider = "claude-oauth"
 model = "claude-opus-5-5"
 effort = "high"
 """

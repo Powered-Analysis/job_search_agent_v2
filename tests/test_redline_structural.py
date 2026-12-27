@@ -57,6 +57,7 @@ def stand_in(monkeypatch):
         state.calls.append(SimpleNamespace(prompt=prompt, options=options))
         yield result_message(result=state.reply)
 
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     monkeypatch.setattr(agent_loop, "query", query)
     return state
 

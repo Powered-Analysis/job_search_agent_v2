@@ -450,6 +450,7 @@ def stand_in(monkeypatch):
         state.calls.append(SimpleNamespace(prompt=prompt, options=options))
         yield result_message(result=state.reply)
 
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     monkeypatch.setattr(agent_loop, "query", query)
     return state
 
@@ -632,7 +633,10 @@ def test_by_default_three_of_four_passing_suggestions_are_written(tmp_path, stan
 @pytest.mark.parametrize("cap", [1, 2, 5])
 def test_a_configured_cap_sets_how_many_comments_are_written(tmp_path, stand_in, cap):
     settings = AgentSettings(
-        model="claude-opus-5-5", effort="medium", skill_suggestion_cap=cap
+        provider="claude-oauth",
+        model="claude-opus-5-5",
+        effort="medium",
+        skill_suggestion_cap=cap,
     )
     ran = run(tmp_path, stand_in, MANY[:5], settings=settings)
     assert ran.outcome.applied == min(cap, 5)

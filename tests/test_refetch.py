@@ -100,6 +100,7 @@ JOB_IDS = itertools.count(4000000)
 def agent(monkeypatch):
     stand_in = Agent()
     monkeypatch.setattr(agent_loop, "query", stand_in.query)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     return stand_in
 
 

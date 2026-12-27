@@ -30,10 +30,13 @@ from search_helpers import Boards, rows
 from jsa import agent_loop, cli, db
 from jsa.agent_loop import AgentError
 from jsa.claude import ClaudeRunner
-from jsa.profile import AgentSettings
+from jsa.profile import AgentSettings, ModelSettings
 from jsa.runners import WALL_CLOCK_CEILING_SECONDS, RunnerResult, WallClockExceeded
 
-SETTINGS = AgentSettings(model="claude-sonnet-5-5", effort="low")
+SETTINGS = ModelSettings(model="claude-sonnet-5-5", effort="low")
+AGENT_SETTINGS = AgentSettings(
+    provider="claude-oauth", model="claude-sonnet-5-5", effort="low"
+)
 SEARCH_KEY = "sk-ant-search-key"
 OAUTH_TOKEN = "oauth-token-from-the-environment"
 
@@ -122,7 +125,7 @@ def test_the_run_is_capped_at_120_turns_and_skips_permission_prompts(sdk):
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
 def test_the_configured_model_and_effort_are_passed_explicitly(sdk, effort):
-    ClaudeRunner(AgentSettings(model="claude-opus-5-5", effort=effort)).run("p")
+    ClaudeRunner(ModelSettings(model="claude-opus-5-5", effort=effort)).run("p")
     assert sdk.options.model == "claude-opus-5-5"
     assert sdk.options.effort == effort
 
@@ -264,7 +267,7 @@ def test_run_agent_raises_agent_error_directly_on_an_error_result(sdk):
 def test_run_agent_passes_each_callers_own_tools_limits_and_mode(sdk):
     agent_loop.run_agent(
         "p",
-        AgentSettings(model="claude-fable-5-1", effort="medium"),
+        ModelSettings(model="claude-fable-5-1", effort="medium"),
         tools=["Read", "Edit"],
         max_turns=80,
         permission_mode="acceptEdits",
@@ -623,8 +626,9 @@ def test_run_agent_given_no_limit_runs_unbounded(sdk, monkeypatch, limits):
     assert limits.armed == [None]
 
 
-def test_the_single_turn_callers_arm_no_wall_clock_limit(sdk, limits):
-    agent_loop.run_single_turn("p", SETTINGS, agent="redline")
+def test_the_single_turn_callers_arm_no_wall_clock_limit(sdk, limits, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", OAUTH_TOKEN)
+    agent_loop.run_single_turn("p", AGENT_SETTINGS, agent="redline")
     assert limits.armed == [None]
 
 

@@ -40,11 +40,13 @@ candidate_name = "Pat Example"
 tracker_spreadsheet_id = "sheet-id"
 
 [agents.redline]
+provider = "claude-oauth"
 model = "claude-fable-5-1"
 effort = "medium"
 {redline_extra}
 
 [agents.refine]
+provider = "claude-oauth"
 model = "claude-opus-5-5"
 effort = "high"
 {refine_extra}
@@ -181,6 +183,7 @@ def test_a_hung_run_past_the_configured_limit_raises_wall_clock_exceeded(
     write_config_toml(profile, config_text("wall_clock_seconds = 0.05"))
     config = load_config()
     prompts = []
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     monkeypatch.setattr(agent_loop, "query", hang(prompts))
     with pytest.raises(WallClockExceeded):
         redline.run_redline("p", redline_settings(config))

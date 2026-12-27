@@ -22,13 +22,10 @@ from profile_helpers import (
     FAMILY_TABLES,
     FRAGMENTS,
     OTHER_FAMILY,
-    ROLE_FAMILIES,
-    ROLE_FAMILY,
     SEARCH_TOML,
     SHARED,
     WEEKDAYS,
     copy_example,
-    family_dir,
     fragment_file,
     remove_fragment,
     schedule_toml,
@@ -37,12 +34,11 @@ from profile_helpers import (
 )
 
 from jsa import cli
-from jsa.deploy import BUILD_INPUTS
+from jsa.deploy import BUILD_INPUTS, shipped_files, validate
+from jsa.profile import FlyConfig
 
 # Logs argv to $STUB_LOG, answers a machine listing from $STUB_MACHINES, and fails any call whose
-# subcommand is named in $STUB_FAIL (exit 1). `secrets list` answers $STUB_SECRETS for the search app and
-# $STUB_INBOX_SECRETS for an app whose name ends in `-inbox`, and a machine
-# listing for an app whose name ends in `-inbox` answers $STUB_INBOX_MACHINES when that is set. `machine update` fails its first $STUB_UPDATE_FAILS
+# subcommand is named in $STUB_FAIL (exit 1). `secrets list` answers $STUB_SECRETS. `machine update` fails its first $STUB_UPDATE_FAILS
 # attempts, and `machine run` its first $STUB_RUN_FAILS, as a registry that hasn't caught up with the push would. When $STUB_SNAPSHOT is set, a
 # `deploy` call copies its build context (the directory named in its arguments, else its working
 # directory) there, since the app may delete the context once the build returns. When $STUB_RUN_CREATES_ON is N, the Nth `machine run`
@@ -61,21 +57,17 @@ if "STUB_SNAPSHOT" in os.environ and words[:1] == ["deploy"]:
 if words[:1] and words[0] in os.environ.get("STUB_FAIL", "").split(","):
     print("boom", file=sys.stderr)
     sys.exit(1)
-app = next((argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "-a"), "")
 if words[:2] == ["secrets", "list"]:
-    held = "STUB_INBOX_SECRETS" if app.endswith("-inbox") else "STUB_SECRETS"
-    print(os.environ.get(held, "[]"))
+    print(os.environ.get("STUB_SECRETS", "[]"))
     sys.exit(0)
 created = os.environ["STUB_LOG"] + ".created"
-if ("list" in words or "ls" in words) and os.path.exists(created) and open(created).read() == app:
-    print(json.dumps([{{"id": "created", "state": "started", "config": {{"schedule": "hourly"}}}}]))
-    sys.exit(0)
+if ("list" in words or "ls" in words) and os.path.exists(created):
+    app = next((argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "-a"), "")
+    if open(created).read() == app:
+        print(json.dumps([{{"id": "created", "state": "started", "config": {{"schedule": "hourly"}}}}]))
+        sys.exit(0)
 if "list" in words or "ls" in words:
-    inbox_machines = os.environ.get("STUB_INBOX_MACHINES")
-    if app.endswith("-inbox") and inbox_machines is not None:
-        print(inbox_machines)
-    else:
-        print(os.environ.get("STUB_MACHINES", "[]"))
+    print(os.environ.get("STUB_MACHINES", "[]"))
     sys.exit(0)
 if "update" in words:
     counter = os.environ["STUB_LOG"] + ".updates"
@@ -89,6 +81,7 @@ if "run" in words:
     seen = int(open(counter).read()) if os.path.exists(counter) else 0
     open(counter, "w").write(str(seen + 1))
     if seen + 1 == int(os.environ.get("STUB_RUN_CREATES_ON", "0")):
+        app = next((argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "-a"), "")
         open(created, "w").write(app)
         print("Error: timed out waiting for the machine to start", file=sys.stderr)
         sys.exit(1)
@@ -127,8 +120,6 @@ def fly(tmp_path, monkeypatch):
     for name in (
         "STUB_FAIL",
         "STUB_MACHINES",
-        "STUB_INBOX_MACHINES",
-        "STUB_INBOX_SECRETS",
         "STUB_UPDATE_FAILS",
         "STUB_RUN_FAILS",
         "STUB_RUN_CREATES_ON",
@@ -1263,78 +1254,10 @@ def test_image_installs_no_dev_dependencies():
     assert not any("--dev" in a.split() or "--all-groups" in a for a in installs)
 
 
-def tool_install_run() -> str:
-    """The RUN instruction that installs the inbox's external tool, `gws`."""
-    runs = [a for k, a in dockerfile_instructions() if k == "RUN" and "gws" in a]
-    assert len(runs) == 1
-    return runs[0]
-
-
-def test_image_carries_gws():
-    run = tool_install_run()
-    # The pinned release is fetched over HTTPS.
-    assert "https://" in run
-
-
-def test_image_carries_no_pandoc_or_typst():
+def test_image_carries_no_pandoc_typst_gws_or_libreoffice():
     text = (REPO_ROOT / "Dockerfile").read_text().lower()
-    for removed in ("pandoc", "typst"):
+    for removed in ("pandoc", "typst", "gws", "libreoffice"):
         assert removed not in text
-
-
-def test_image_installs_gws_and_libreoffice_before_it_drops_to_the_jsa_user():
-    instructions = dockerfile_instructions()
-    user = next(
-        i for i, (k, a) in enumerate(instructions) if k == "USER" and a == "jsa"
-    )
-    for tool in ("gws", "libreoffice"):
-        installs = [
-            i
-            for i, (k, a) in enumerate(instructions)
-            if k == "RUN" and tool in a.lower()
-        ]
-        assert installs, tool
-        assert max(installs) < user, tool
-
-
-def test_image_purges_curl_in_the_layer_that_installs_the_tool():
-    # Purging in a later layer would leave the package in the image's earlier layer.
-    run = tool_install_run()
-    purges = re.findall(r"apt-get purge\b[^&|;]*", run)
-    assert purges
-    assert "curl" in {w for p in purges for w in p.split()}
-
-
-def test_image_purges_curl_only_after_the_last_download():
-    run = tool_install_run()
-    before, _, after = run.partition("apt-get purge")
-    assert "curl " in before
-    # Nothing after the purge still downloads.
-    assert not re.search(r"\bcurl\b", after.partition("&&")[2])
-
-
-def test_image_needs_no_xz_to_unpack_anything():
-    text = (REPO_ROOT / "Dockerfile").read_text()
-    assert not re.search(r"\bxz-utils\b|--xz\b", text)
-
-
-def test_image_keeps_ca_certificates_for_https():
-    run = tool_install_run()
-    assert "ca-certificates" in run
-    purges = re.findall(r"apt-get purge\b[^&|;]*", run)
-    assert not any("ca-certificates" in p for p in purges)
-
-
-def test_image_installs_curl_nowhere_else():
-    for keyword, args in dockerfile_instructions():
-        if keyword == "RUN" and args != tool_install_run():
-            assert not re.search(r"\bcurl\b", args)
-
-
-def test_image_leaves_no_download_cache_or_apt_lists_behind():
-    run = tool_install_run()
-    assert "rm -rf" in run.split("apt-get purge", 1)[1]
-    assert "/var/lib/apt/lists" in run.split("apt-get purge", 1)[1]
 
 
 def test_image_sets_no_tz():
@@ -1396,15 +1319,12 @@ def test_build_context_includes_profile_search(path):
     assert in_build_context(path)
 
 
-def test_build_context_includes_the_skills_list():
-    assert in_build_context("profile/resume_skills.md")
-
-
 @pytest.mark.parametrize(
     "path",
     [
         "profile/config.toml",
         "profile/resume.docx",
+        "profile/resume_skills.md",
         "profile/role_families/Data Analysis/resume.docx",
         "profile/role_families/Data Analysis/cover_letter.docx",
         "profile/refine/rationale.md",
@@ -1513,18 +1433,7 @@ def test_build_context_holds_nothing_from_the_project_profile(
 def test_build_context_profile_holds_only_search(project, monkeypatch, capsys):
     validated, _, snapshot = project
     (validated / "notes.txt").write_text("private\n")
-    assert jsa_deploy(monkeypatch, capsys)[0] == 0
-    shipped = {
-        path.split("/")[1] for path in tree(snapshot) if path.startswith("profile/")
-    }
-    assert shipped == {"search", "resume_skills.md"}
-
-
-def test_build_context_profile_holds_only_search_without_a_skills_list(
-    project, monkeypatch, capsys
-):
-    validated, _, snapshot = project
-    (validated / "resume_skills.md").unlink(missing_ok=True)
+    (validated / "resume_skills.md").write_text("Python\nKubernetes\n")
     assert jsa_deploy(monkeypatch, capsys)[0] == 0
     shipped = {
         path.split("/")[1] for path in tree(snapshot) if path.startswith("profile/")
@@ -1532,15 +1441,21 @@ def test_build_context_profile_holds_only_search_without_a_skills_list(
     assert shipped == {"search"}
 
 
-def test_build_context_carries_the_validated_skills_list_not_the_project_profiles(
-    project, monkeypatch, capsys
-):
-    validated, _, snapshot = project
-    (validated / "resume_skills.md").write_text("Python\nKubernetes\n")
-    assert jsa_deploy(monkeypatch, capsys)[0] == 0
-    assert (snapshot / "profile" / "resume_skills.md").read_text() == (
-        "Python\nKubernetes\n"
-    )
+def test_shipped_files_returns_only_profile_search_and_not_resume_skills(fly):
+    profile, _ = fly
+    assert (profile / "resume_skills.md").is_file()
+    files = shipped_files()
+    assert files
+    assert all(path.startswith("profile/search/") for path in files)
+    assert "profile/resume_skills.md" not in files
+
+
+def test_validate_returns_fly_config_and_warnings(fly):
+    fly_cfg, warnings = validate()
+    assert isinstance(fly_cfg, FlyConfig)
+    assert fly_cfg.app == "jsa-example"
+    assert fly_cfg.region == "iad"
+    assert isinstance(warnings, list)
 
 
 def test_build_context_ships_nested_search_files(project, monkeypatch, capsys):
@@ -1720,20 +1635,6 @@ def test_readme_stages_only_the_five_cloud_keys_from_env():
     assert "fly secrets import --stage" in section
 
 
-def test_readme_stages_only_the_inbox_keys_to_the_inbox_app():
-    # PRD 06 setup step 4: the inbox app gets only its six keys; the walkthrough's
-    # filter line, where present, must not leak the search app's other credentials.
-    for keys in staged_filter_keys(readme_walkthrough(), "<inbox app>"):
-        assert keys == {
-            "TURSO_DATABASE_URL",
-            "TURSO_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "ANTHROPIC_API_KEY",
-            "JSA_GWS_CREDENTIALS",
-            "JSA_INBOX_GWS_CREDENTIALS",
-        }
-
-
 @pytest.mark.parametrize(
     "item",
     [
@@ -1788,6 +1689,8 @@ ENV_VARIABLES = (
     "ANTHROPIC_API_KEY",
     "JSA_PROFILE_DIR",
     "JSA_GWS_BIN",
+    "JSA_AGY_BIN",
+    "JSA_SOFFICE_BIN",
     "JSA_FLY_BIN",
     "JSA_GENERATE_WORKERS",
 )
@@ -1836,18 +1739,6 @@ def test_env_example_holds_no_real_looking_secrets():
             assert not re.search(r"sk-|eyJ|AIza", match.group(2))
 
 
-# --- the inbox machine (issue #89; PRD 06 "Deployment sequence" step 4, "`jsa deploy`" steps 1 and 4) ---
-
-INBOX_APP = "jsa-example-inbox"
-INBOX_REQUIRED_SECRETS = (
-    "TURSO_DATABASE_URL",
-    "TURSO_AUTH_TOKEN",
-    "JSA_GWS_CREDENTIALS",
-    "JSA_INBOX_GWS_CREDENTIALS",
-)
-CLAUDE_CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
-
-
 def secrets_json(*names: str) -> str:
     return json.dumps([{"name": name} for name in names])
 
@@ -1864,41 +1755,6 @@ def edit_config(profile: Path, old: str, new: str = "", *, pattern: bool = False
     path.write_text(edited, encoding="utf-8")
 
 
-@pytest.fixture
-def inbox(fly, monkeypatch):
-    """The `fly` fixture with `[inbox]` set, and the inbox app holding every secret it needs."""
-    profile, log = fly
-    edit_config(
-        profile,
-        r"^# (?=\[inbox\]|app\s+=|senders\s+=|drive_folder_id\s+=)",
-        pattern=True,
-    )
-    monkeypatch.setenv(
-        "STUB_INBOX_SECRETS",
-        secrets_json(*INBOX_REQUIRED_SECRETS, CLAUDE_CREDENTIALS[0]),
-    )
-    return profile, log
-
-
-def on_app(all_calls: list[list[str]], app: str) -> list[list[str]]:
-    return [
-        argv
-        for argv in all_calls
-        if has_flag(argv, "-a", app) or f"--app={app}" in argv
-    ]
-
-
-def machine_files(argv: list[str]) -> dict[str, str]:
-    """Target path in the machine -> local source, from every `--file-local` option."""
-    values = []
-    for index, arg in enumerate(argv):
-        if arg == "--file-local" and index + 1 < len(argv):
-            values.append(argv[index + 1])
-        elif arg.startswith("--file-local="):
-            values.append(arg.partition("=")[2])
-    return dict(value.split("=", 1) for value in values)
-
-
 def launched_nothing(all_calls: list[list[str]]) -> bool:
     return (
         not pick(all_calls, "deploy")
@@ -1907,808 +1763,9 @@ def launched_nothing(all_calls: list[list[str]]) -> bool:
     )
 
 
-def test_image_adds_gws_at_a_pinned_version():
-    text = (REPO_ROOT / "Dockerfile").read_text()
-    assert re.search(r"gws\S*\s*[=-]\s*v?\d+\.\d+", text, re.IGNORECASE)
-    assert "latest" not in text.lower()
-
-
-MACHINE_PROFILE_DIR = "/app/profile/"
-
-
-def inbox_machine_files(profile: Path, *cover_letters: str) -> dict[str, str]:
-    """The machine files a deploy ships, by path under the profile: `config.toml` and every role family's
-    `resume.docx`, plus the given cover letters, never the skills list (PRD 06 `jsa deploy` step 4)."""
-    names = (
-        "config.toml",
-        *(f"role_families/{name}/resume.docx" for name in ROLE_FAMILIES),
-        *cover_letters,
-    )
-    return {name: str(profile / name) for name in names if (profile / name).exists()}
-
-
-def family_file(name: str, family: str = ROLE_FAMILY) -> str:
-    """A role family's file as a path under the profile, which is also its path under `/app/profile/`."""
-    return f"role_families/{family}/{name}"
-
-
-def shipped(launch: list[str]) -> dict[str, str]:
-    """Profile-relative path -> local source of each machine file a launch sets; an empty source removes it."""
-    return {
-        target.removeprefix(MACHINE_PROFILE_DIR): source
-        for target, source in machine_files(launch).items()
-    }
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-def test_inbox_machine_runs_jsa_inbox_with_its_files_in_the_inbox_app(
-    inbox, monkeypatch, capsys, existing
-):
-    profile, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    all_calls = calls(log)
-    verb = "update" if existing else "run"
-    (build,) = pick(all_calls, "deploy")
-    (launch,) = pick_machine(on_app(all_calls, INBOX_APP), verb)
-    assert has_flag(launch, "--entrypoint", "jsa inbox")
-    assert has_flag(launch, "--schedule", "hourly")
-    assert has_flag(launch, "--vm-memory", "1024")
-    assert "--rm" not in launch
-    assert any(label_of(build) in arg for arg in launch)
-    assert shipped(launch) == inbox_machine_files(profile)
-    assert all(
-        target.startswith(MACHINE_PROFILE_DIR) for target in machine_files(launch)
-    )
-    # The search machine is swapped as before: no entrypoint override, no machine files.
-    (search,) = pick_machine(on_app(all_calls, "jsa-example"), verb)
-    assert "--entrypoint" not in search
-    assert not any(arg.startswith("--entrypoint=") for arg in search)
-    assert machine_files(search) == {}
-
-
-def test_each_app_is_swapped_by_its_own_hourly_machine(inbox, monkeypatch, capsys):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines())
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines(None, "hourly"))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    all_calls = calls(log)
-    assert len(pick_machine(on_app(all_calls, "jsa-example"), "run")) == 1
-    assert pick_machine(on_app(all_calls, "jsa-example"), "update") == []
-    (update,) = pick_machine(on_app(all_calls, INBOX_APP), "update")
-    assert "m1" in update
-    assert "m0" not in update
-    assert pick_machine(on_app(all_calls, INBOX_APP), "run") == []
-
-
-def test_inbox_machines_without_the_hourly_schedule_do_not_count(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines(None, "daily"))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    inbox_calls = on_app(calls(log), INBOX_APP)
-    assert len(pick_machine(inbox_calls, "run")) == 1
-    assert pick_machine(inbox_calls, "update") == []
-
-
-def test_more_than_one_hourly_inbox_machine_is_an_error_and_changes_none(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines("hourly", "hourly"))
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert code != 0
-    assert "m0" in output and "m1" in output
-    inbox_calls = on_app(calls(log), INBOX_APP)
-    assert pick_machine(inbox_calls, "run") == []
-    assert pick_machine(inbox_calls, "update") == []
-
-
-def test_inbox_create_retries_while_the_registry_catches_up(inbox, monkeypatch, capsys):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines())
-    monkeypatch.setenv("STUB_RUN_FAILS", "2")
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    runs = pick_machine(on_app(calls(log), INBOX_APP), "run")
-    assert len(runs) == 3
-    assert all(has_flag(run, "--entrypoint", "jsa inbox") for run in runs)
-
-
-def test_an_inbox_create_that_left_a_machine_behind_is_not_retried(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines())
-    monkeypatch.setenv("STUB_RUN_CREATES_ON", "1")
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert code != 0
-    assert "Traceback" not in output
-    assert len(pick_machine(on_app(calls(log), INBOX_APP), "run")) == 1
-
-
-def test_inbox_update_retries_while_the_registry_catches_up(inbox, monkeypatch, capsys):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines())
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_UPDATE_FAILS", "2")
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    updates = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    assert len(updates) == 3
-    assert all(machine_files(update) for update in updates)
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-def test_config_and_resume_never_enter_the_build_context(
-    inbox, monkeypatch, capsys, tmp_path, existing
-):
-    profile, _ = inbox
-    snapshot = tmp_path / "context"
-    monkeypatch.setenv("STUB_SNAPSHOT", str(snapshot))
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    staged = tree(snapshot)
-    assert staged
-    resumes = [
-        (family_dir(profile, name) / "resume.docx").read_bytes()
-        for name in ROLE_FAMILIES
-    ]
-    config = (profile / "config.toml").read_bytes()
-    assert not [
-        name for name in staged if Path(name).name in ("resume.docx", "config.toml")
-    ]
-    for resume in resumes:
-        assert resume not in staged.values()
-    assert config not in staged.values()
-
-
-# --- the cover letter as an inbox machine file (issue #112; PRD 06 `jsa deploy` step 4) ---
-
-
-def held(machine_id: str, *guest_paths: str) -> str:
-    """`fly machine list --json` output for one hourly machine already holding these machine files."""
-    return json.dumps(
-        [
-            {
-                "id": machine_id,
-                "state": "stopped",
-                "config": {
-                    "schedule": "hourly",
-                    "files": [{"guest_path": path} for path in guest_paths],
-                },
-            }
-        ]
-    )
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-@pytest.mark.parametrize("name", ["cover_letter.docx", "cover_letter.pdf"])
-def test_a_cover_letter_ships_to_the_inbox_machine_as_a_machine_file(
-    inbox, monkeypatch, capsys, existing, name
-):
-    profile, log = inbox
-    (family_dir(profile) / name).write_bytes(b"THE COVER LETTER")
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    verb = "update" if existing else "run"
-    (launch,) = pick_machine(on_app(calls(log), INBOX_APP), verb)
-    files = {path: source for path, source in shipped(launch).items() if source}
-    assert files == inbox_machine_files(profile, family_file(name))
-    # It lands at the path it has in the profile, not beside config.toml.
-    assert f"{MACHINE_PROFILE_DIR}{family_file(name)}" in machine_files(launch)
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-def test_every_role_familys_resume_and_cover_letter_ship_at_their_own_paths(
-    inbox, monkeypatch, capsys, existing
-):
-    profile, log = inbox
-    for family in ROLE_FAMILIES:
-        (family_dir(profile, family) / "cover_letter.docx").write_bytes(
-            f"LETTER OF {family}".encode()
-        )
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    verb = "update" if existing else "run"
-    (launch,) = pick_machine(on_app(calls(log), INBOX_APP), verb)
-    letters = [family_file("cover_letter.docx", family) for family in ROLE_FAMILIES]
-    assert shipped(launch) == inbox_machine_files(profile, *letters)
-    for family in ROLE_FAMILIES:
-        assert family_file("resume.docx", family) in shipped(launch)
-
-
-def test_the_search_machine_never_gets_the_cover_letter(inbox, monkeypatch, capsys):
-    profile, log = inbox
-    (family_dir(profile) / "cover_letter.docx").write_bytes(b"THE COVER LETTER")
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (search,) = pick_machine(on_app(calls(log), "jsa-example"), "update")
-    assert machine_files(search) == {}
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-def test_the_cover_letter_never_enters_the_build_context(
-    inbox, monkeypatch, capsys, tmp_path, existing
-):
-    profile, _ = inbox
-    (family_dir(profile) / "cover_letter.docx").write_bytes(
-        b"A DISTINCTIVE COVER LETTER"
-    )
-    snapshot = tmp_path / "context"
-    monkeypatch.setenv("STUB_SNAPSHOT", str(snapshot))
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    staged = tree(snapshot)
-    assert staged
-    assert not [name for name in staged if Path(name).name.startswith("cover_letter")]
-    assert b"A DISTINCTIVE COVER LETTER" not in staged.values()
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "profile/cover_letter.docx",
-        "profile/cover_letter.pdf",
-        "profile/role_families/Data Analysis/cover_letter.docx",
-        "profile/role_families/Data Analysis/cover_letter.pdf",
-    ],
-)
-def test_build_context_excludes_the_cover_letter(path):
-    assert not in_build_context(path)
-
-
-def test_without_a_cover_letter_the_inbox_machine_gets_only_the_profiles_other_machine_files(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (launch,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    assert sorted(shipped(launch)) == sorted(inbox_machine_files(profile))
-    assert not [path for path in shipped(launch) if "cover_letter" in path]
-
-
-@pytest.mark.parametrize("existing", [(), ("hourly",)], ids=["create", "update"])
-def test_a_skills_list_never_ships_to_the_inbox_machine_as_a_machine_file(
-    inbox, monkeypatch, capsys, existing
-):
-    profile, log = inbox
-    (profile / "resume_skills.md").write_text("Python\nKubernetes\n")
-    monkeypatch.setenv("STUB_MACHINES", machines(*existing))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    verb = "update" if existing else "run"
-    (launch,) = pick_machine(on_app(calls(log), INBOX_APP), verb)
-    assert "resume_skills.md" not in {
-        Path(target).name for target in machine_files(launch)
-    }
-    assert sorted(shipped(launch)) == sorted(inbox_machine_files(profile))
-
-
-def test_a_cover_letter_removed_from_the_profile_leaves_the_inbox_machine(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv(
-        "STUB_INBOX_MACHINES",
-        held(
-            "m0",
-            "/app/profile/config.toml",
-            f"/app/profile/{family_file('resume.docx')}",
-            f"/app/profile/{family_file('cover_letter.docx')}",
-        ),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (update,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    files = shipped(update)
-    # Fly removes a machine file that is set to an empty source.
-    assert files[family_file("cover_letter.docx")] == ""
-    assert files["config.toml"]
-    assert files[family_file("resume.docx")]
-
-
-def test_a_role_family_removed_from_the_profile_leaves_the_inbox_machine(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    shutil.rmtree(family_dir(profile, ROLE_FAMILIES[1]))
-    gone = [
-        family_file(name, ROLE_FAMILIES[1])
-        for name in ("resume.docx", "cover_letter.pdf")
-    ]
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv(
-        "STUB_INBOX_MACHINES",
-        held(
-            "m0",
-            f"/app/profile/{family_file('resume.docx')}",
-            *(f"/app/profile/{g}" for g in gone),
-        ),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (update,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    files = shipped(update)
-    assert all(files[path] == "" for path in gone)
-    assert files[family_file("resume.docx")]
-
-
-def test_a_renamed_cover_letter_replaces_the_old_one_on_the_inbox_machine(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (family_dir(profile) / "cover_letter.pdf").write_bytes(b"THE COVER LETTER")
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv(
-        "STUB_INBOX_MACHINES",
-        held(
-            "m0",
-            "/app/profile/config.toml",
-            f"/app/profile/{family_file('resume.docx')}",
-            f"/app/profile/{family_file('cover_letter.docx')}",
-        ),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (update,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    files = shipped(update)
-    assert files[family_file("cover_letter.pdf")] == str(
-        family_dir(profile) / "cover_letter.pdf"
-    )
-    assert files[family_file("cover_letter.docx")] == ""
-
-
-def test_a_kept_cover_letter_is_not_cleared_from_the_inbox_machine(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (family_dir(profile) / "cover_letter.docx").write_bytes(b"THE COVER LETTER")
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv(
-        "STUB_INBOX_MACHINES",
-        held("m0", f"/app/profile/{family_file('cover_letter.docx')}"),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (update,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    assert shipped(update)[family_file("cover_letter.docx")] == str(
-        family_dir(profile) / "cover_letter.docx"
-    )
-
-
-@pytest.mark.parametrize("flags", [(), ("--dry-run",), ("--smoke",)])
-def test_more_than_one_cover_letter_aborts_the_deploy_before_building_naming_both(
-    inbox, monkeypatch, capsys, flags
-):
-    profile, log = inbox
-    folder = family_dir(profile, ROLE_FAMILIES[1])
-    (folder / "cover_letter.docx").write_bytes(b"ONE")
-    (folder / "cover_letter.pdf").write_bytes(b"TWO")
-    code, output = jsa_deploy(monkeypatch, capsys, *flags)
-    assert_aborted_before_building(code, calls(log))
-    assert "cover_letter.docx" in output and "cover_letter.pdf" in output
-    assert str(folder) in output
-
-
-def test_dry_run_lists_the_cover_letter_among_the_inbox_machine_files(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (family_dir(profile) / "cover_letter.docx").write_bytes(b"THE COVER LETTER")
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert launched_nothing(calls(log))
-    last_image_file = max(output.index(path) for path in shipped_search_files(profile))
-    assert output.index("cover_letter.docx") > last_image_file
-
-
-def test_dry_run_lists_config_and_every_role_familys_resume_and_cover_letter(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    for family in ROLE_FAMILIES:
-        (family_dir(profile, family) / "cover_letter.docx").write_bytes(b"A LETTER")
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert launched_nothing(calls(log))
-    last_image_file = max(output.index(path) for path in shipped_search_files(profile))
-    for name in ("config.toml", "resume.docx", "cover_letter.docx"):
-        for family in ROLE_FAMILIES:
-            path = family_file(name, family) if name != "config.toml" else name
-            assert output.index(path) > last_image_file
-
-
-def test_a_resume_and_cover_letter_at_the_top_of_the_profile_never_ship(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (profile / "resume.docx").write_bytes(b"TOP LEVEL RESUME")
-    (profile / "cover_letter.docx").write_bytes(b"TOP LEVEL LETTER")
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert str(profile / "resume.docx") not in output
-    assert str(profile / "cover_letter.docx") not in output
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (launch,) = pick_machine(on_app(calls(log), INBOX_APP), "run")
-    assert shipped(launch) == inbox_machine_files(profile)
-
-
-def test_dry_run_without_a_cover_letter_lists_none(inbox, monkeypatch, capsys):
-    _, _ = inbox
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert "cover_letter" not in output
-
-
-# --- validation before building ---
-
-
 def assert_aborted_before_building(code: int, all_calls: list[list[str]]) -> None:
     assert code != 0
     assert launched_nothing(all_calls)
-
-
-@pytest.mark.parametrize(
-    "flags", [(), ("--dry-run",), ("--smoke",)], ids=["deploy", "dry-run", "smoke"]
-)
-def test_a_missing_resume_aborts_before_building(inbox, monkeypatch, capsys, flags):
-    profile, log = inbox
-    # The last role family: every folder is checked, not just the first.
-    folder = family_dir(profile, ROLE_FAMILIES[-1])
-    (folder / "resume.docx").unlink()
-    code, output = jsa_deploy(monkeypatch, capsys, *flags)
-    assert_aborted_before_building(code, calls(log))
-    assert "resume.docx" in output
-    assert str(folder) in output
-
-
-def test_an_empty_resume_aborts_before_building(inbox, monkeypatch, capsys):
-    profile, log = inbox
-    folder = family_dir(profile)
-    (folder / "resume.docx").write_bytes(b"")
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert "resume.docx" in output
-    assert str(folder) in output
-
-
-def test_a_profile_with_no_role_family_aborts_the_inbox_deploy_before_building(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    shutil.rmtree(profile / "role_families")
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert "role_families" in output
-
-
-def test_without_the_inbox_a_broken_role_family_does_not_stop_the_deploy(
-    fly, monkeypatch, capsys
-):
-    profile, log = fly
-    (family_dir(profile) / "resume.docx").unlink()
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    assert pick(calls(log), "deploy")
-
-
-INBOX_PROFILE_BREAKS = {
-    "tracker_spreadsheet_id": (
-        r"^tracker_spreadsheet_id\s*=.*\n",
-        "tracker_spreadsheet_id",
-    ),
-    "redline": (r"^\[agents\.redline\]\n(?:(?![\[#]).+\n)*", "redline"),
-    "inbox_app": (r'^app\s*=\s*"jsa-example-inbox"\n', "app"),
-    "drive_folder_id": (r"^drive_folder_id\s*=.*\n", "drive_folder_id"),
-    "senders": (r"^senders\s*=.*\n", "senders"),
-}
-
-
-@pytest.mark.parametrize("name", list(INBOX_PROFILE_BREAKS))
-@pytest.mark.parametrize("flags", [(), ("--dry-run",)], ids=["deploy", "dry-run"])
-def test_a_missing_inbox_profile_value_aborts_before_building(
-    inbox, monkeypatch, capsys, name, flags
-):
-    profile, log = inbox
-    pattern, mention = INBOX_PROFILE_BREAKS[name]
-    edit_config(profile, pattern, pattern=True)
-    code, output = jsa_deploy(monkeypatch, capsys, *flags)
-    assert_aborted_before_building(code, calls(log))
-    assert mention in output
-    assert "config.toml" in output
-
-
-def test_the_inbox_validation_needs_the_redline_table_and_nothing_about_a_checklist(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    config = (profile / "config.toml").read_text(encoding="utf-8")
-    assert "[agents.redline]" in config
-    assert "checklist" not in config
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    assert "checklist" not in output.lower()
-    assert pick(calls(log), "deploy")
-
-
-def test_a_deployed_config_that_still_has_the_checklist_table_aborts_naming_it(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    with (profile / "config.toml").open("a", encoding="utf-8") as config:
-        config.write('\n[agents.checklist]\nmodel = "m"\neffort = "low"\n')
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert_aborted_before_building(code, calls(log))
-    assert "checklist" in output
-    assert "config.toml" in output
-
-
-def test_an_unknown_inbox_key_raises_at_load(inbox, monkeypatch, capsys):
-    profile, log = inbox
-    edit_config(profile, r"^senders\s*=", 'colour = "blue"\nsenders =', pattern=True)
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert_aborted_before_building(code, calls(log))
-    assert "colour" in output
-    assert "config.toml" in output
-
-
-@pytest.mark.parametrize("missing", INBOX_REQUIRED_SECRETS)
-@pytest.mark.parametrize(
-    "flags", [(), ("--dry-run",), ("--smoke",)], ids=["deploy", "dry-run", "smoke"]
-)
-def test_a_missing_inbox_secret_aborts_naming_it(
-    inbox, monkeypatch, capsys, missing, flags
-):
-    _, log = inbox
-    held = [name for name in INBOX_REQUIRED_SECRETS if name != missing]
-    monkeypatch.setenv("STUB_INBOX_SECRETS", secrets_json(*held, CLAUDE_CREDENTIALS[0]))
-    code, output = jsa_deploy(monkeypatch, capsys, *flags)
-    assert_aborted_before_building(code, calls(log))
-    assert missing in output
-
-
-def test_an_inbox_app_with_no_claude_credential_aborts(inbox, monkeypatch, capsys):
-    _, log = inbox
-    monkeypatch.setenv("STUB_INBOX_SECRETS", secrets_json(*INBOX_REQUIRED_SECRETS))
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert all(name in output for name in CLAUDE_CREDENTIALS)
-
-
-def test_every_missing_inbox_secret_is_named(inbox, monkeypatch, capsys):
-    monkeypatch.setenv("STUB_INBOX_SECRETS", "[]")
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert code != 0
-    assert all(name in output for name in INBOX_REQUIRED_SECRETS)
-
-
-@pytest.mark.parametrize("credential", CLAUDE_CREDENTIALS)
-def test_either_claude_credential_satisfies_the_inbox_check(
-    inbox, monkeypatch, capsys, credential
-):
-    _, log = inbox
-    monkeypatch.setenv(
-        "STUB_INBOX_SECRETS", secrets_json(*INBOX_REQUIRED_SECRETS, credential)
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    assert pick(calls(log), "deploy")
-
-
-@pytest.mark.parametrize(
-    "flags", [(), ("--dry-run",), ("--smoke",)], ids=["deploy", "dry-run", "smoke"]
-)
-def test_an_inbox_app_holding_both_claude_credentials_aborts_naming_both(
-    inbox, monkeypatch, capsys, flags
-):
-    _, log = inbox
-    monkeypatch.setenv(
-        "STUB_INBOX_SECRETS", secrets_json(*INBOX_REQUIRED_SECRETS, *CLAUDE_CREDENTIALS)
-    )
-    code, output = jsa_deploy(monkeypatch, capsys, *flags)
-    assert_aborted_before_building(code, calls(log))
-    assert all(name in output for name in CLAUDE_CREDENTIALS)
-
-
-def test_both_claude_credentials_abort_whatever_order_fly_lists_them(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv(
-        "STUB_INBOX_SECRETS",
-        secrets_json(*CLAUDE_CREDENTIALS[::-1], *INBOX_REQUIRED_SECRETS),
-    )
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert all(name in output for name in CLAUDE_CREDENTIALS)
-
-
-def test_both_credentials_do_not_hide_another_missing_inbox_secret(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    held = [name for name in INBOX_REQUIRED_SECRETS if name != "JSA_GWS_CREDENTIALS"]
-    monkeypatch.setenv("STUB_INBOX_SECRETS", secrets_json(*held, *CLAUDE_CREDENTIALS))
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert "JSA_GWS_CREDENTIALS" in output
-
-
-def test_the_search_key_beside_one_claude_credential_is_not_a_conflict(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv(
-        "STUB_INBOX_SECRETS",
-        secrets_json(
-            *INBOX_REQUIRED_SECRETS,
-            CLAUDE_CREDENTIALS[1],
-            "JSA_SEARCH_ANTHROPIC_API_KEY",
-        ),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    assert pick(calls(log), "deploy")
-
-
-def test_a_search_app_holding_both_claude_credentials_is_not_checked_for_them(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    hold(monkeypatch, *SEARCH_APP_SECRETS, *CLAUDE_CREDENTIALS)
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    assert pick(calls(log), "deploy")
-
-
-def test_conflicting_claude_secrets_names_both_only_when_both_are_held(
-    monkeypatch, tmp_path
-):
-    from jsa.deploy import conflicting_claude_secrets
-
-    # No `fly` is reachable, so any attempt to read the listing would fail.
-    monkeypatch.setenv("JSA_FLY_BIN", str(tmp_path / "no-such-fly"))
-    unrelated = {*INBOX_REQUIRED_SECRETS, "JSA_SEARCH_ANTHROPIC_API_KEY"}
-    assert set(conflicting_claude_secrets({*unrelated, *CLAUDE_CREDENTIALS})) == set(
-        CLAUDE_CREDENTIALS
-    )
-    for credential in CLAUDE_CREDENTIALS:
-        assert not conflicting_claude_secrets({*unrelated, credential})
-    assert not conflicting_claude_secrets(unrelated)
-    assert not conflicting_claude_secrets(set())
-
-
-def test_missing_inbox_secrets_names_what_is_not_held_and_ignores_a_second_credential(
-    monkeypatch, tmp_path
-):
-    from jsa.deploy import missing_inbox_secrets
-
-    monkeypatch.setenv("JSA_FLY_BIN", str(tmp_path / "no-such-fly"))
-    complete = {*INBOX_REQUIRED_SECRETS, CLAUDE_CREDENTIALS[0]}
-    assert not missing_inbox_secrets(complete)
-    assert not missing_inbox_secrets({*complete, *CLAUDE_CREDENTIALS})
-    assert set(missing_inbox_secrets(complete - {"JSA_GWS_CREDENTIALS"})) == {
-        "JSA_GWS_CREDENTIALS"
-    }
-    missing_claude = missing_inbox_secrets(set(INBOX_REQUIRED_SECRETS))
-    assert len(missing_claude) == 1
-    assert all(name in missing_claude[0] for name in CLAUDE_CREDENTIALS)
-
-
-def test_an_unreadable_secret_listing_aborts_before_building(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_FAIL", "secrets")
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-
-
-def test_the_inbox_secrets_are_read_from_the_inbox_app_and_never_set(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    for flags in ((), ("--smoke",), ("--dry-run",)):
-        assert jsa_deploy(monkeypatch, capsys, *flags)[0] == 0
-    inbox_reads = on_app(secret_calls(log), INBOX_APP)
-    assert inbox_reads
-    for argv in secret_calls(log):
-        assert "list" in argv
-        assert not {"set", "import", "unset"} & set(argv)
-
-
-def test_inbox_validation_happens_before_the_build_even_when_only_a_secret_is_missing(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_INBOX_SECRETS", "[]")
-    jsa_deploy(monkeypatch, capsys)
-    all_calls = calls(log)
-    assert pick(all_calls, "deploy") == []
-
-
-# --- --dry-run and --smoke ---
-
-
-def test_dry_run_lists_the_inbox_machine_files_after_the_image_files(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert launched_nothing(calls(log))
-    assert INBOX_APP in output
-    last_image_file = max(output.index(path) for path in shipped_search_files(profile))
-    assert output.index("config.toml") > last_image_file
-    assert output.index("resume.docx") > last_image_file
-
-
-def shipped_search_files(profile: Path) -> list[str]:
-    return [
-        path.relative_to(profile).as_posix()
-        for path in sorted((profile / "search").rglob("*"))
-        if path.is_file()
-    ]
-
-
-def test_dry_run_without_inbox_lists_neither_machine_file(fly, monkeypatch, capsys):
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert "resume.docx" not in output
-    assert "config.toml" not in output
-
-
-def test_smoke_leaves_both_scheduled_machines_alone(inbox, monkeypatch, capsys):
-    _, log = inbox
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv("STUB_INBOX_MACHINES", machines("hourly"))
-    code, _ = jsa_deploy(monkeypatch, capsys, "--smoke")
-    assert code == 0
-    all_calls = calls(log)
-    assert pick_machine(all_calls, "update") == []
-    runs = pick_machine(all_calls, "run")
-    assert len(runs) == 1
-    assert "--rm" in runs[0]
-    assert on_app(runs, INBOX_APP) == []
-    assert not machine_files(runs[0])
-
-
-# --- without [inbox], deploy is as before ---
-
-
-def test_without_inbox_deploy_touches_only_the_search_app(fly, monkeypatch, capsys):
-    _, log = fly
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    all_calls = calls(log)
-    assert on_app(all_calls, "jsa-example") == all_calls
-    assert not on_app(secret_calls(log), INBOX_APP)
-    assert len(pick_machine(all_calls, "update")) == 1
-    (update,) = pick_machine(all_calls, "update")
-    assert machine_files(update) == {}
-    assert "--entrypoint" not in update
-    assert "inbox" not in output.lower()
 
 
 # --- the search app's secrets (PRD 06, `jsa deploy` step 1) ---
@@ -2920,24 +1977,12 @@ def test_a_search_secret_listing_that_is_not_a_list_aborts_before_building(
     assert_aborted_before_building(code, calls(log))
 
 
-def test_a_missing_search_secret_is_caught_even_when_the_inbox_app_is_complete(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    hold(monkeypatch, *DATABASE_SECRETS)
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert AGENT_KEYS["perplexity"] in output
-
-
-def test_a_complete_search_app_does_not_satisfy_an_incomplete_inbox_app(
-    inbox, monkeypatch, capsys
-):
-    _, log = inbox
-    monkeypatch.setenv("STUB_INBOX_SECRETS", "[]")
-    code, output = jsa_deploy(monkeypatch, capsys)
-    assert_aborted_before_building(code, calls(log))
-    assert "JSA_GWS_CREDENTIALS" in output
+def on_app(all_calls: list[list[str]], app: str) -> list[list[str]]:
+    return [
+        argv
+        for argv in all_calls
+        if has_flag(argv, "-a", app) or f"--app={app}" in argv
+    ]
 
 
 def test_the_search_secret_check_does_not_hide_a_missing_search_toml(
@@ -2990,69 +2035,6 @@ def test_missing_search_secrets_does_not_change_what_it_is_given():
     first = list(missing_search_secrets(config, held))
     assert held == {"TURSO_AUTH_TOKEN"}
     assert list(missing_search_secrets(config, held)) == first
-
-
-# --- README ---
-
-
-@pytest.mark.parametrize(
-    "item",
-    [
-        "consent screen",
-        "drive.file",
-        "<inbox app>",
-        "drive_folder_id",
-        "JSA_INBOX_GWS_CREDENTIALS",
-        "JSA_GWS_CREDENTIALS",
-    ],
-)
-def test_readme_walkthrough_covers_the_inbox_setup(item):
-    assert item in readme_walkthrough()
-
-
-def test_a_skills_list_is_neither_set_on_nor_cleared_from_the_inbox_machine(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (profile / "resume_skills.md").write_text("Python\n")
-    monkeypatch.setenv("STUB_MACHINES", machines("hourly"))
-    monkeypatch.setenv(
-        "STUB_INBOX_MACHINES",
-        held(
-            "m0",
-            "/app/profile/config.toml",
-            f"/app/profile/{family_file('resume.docx')}",
-        ),
-    )
-    code, _ = jsa_deploy(monkeypatch, capsys)
-    assert code == 0
-    (update,) = pick_machine(on_app(calls(log), INBOX_APP), "update")
-    assert "/app/profile/resume_skills.md" not in machine_files(update)
-    assert machine_files(update)["/app/profile/config.toml"]
-
-
-def test_dry_run_lists_the_skills_list_among_the_image_files_not_the_inbox_machine_files(
-    inbox, monkeypatch, capsys
-):
-    profile, log = inbox
-    (profile / "resume_skills.md").write_text("Python\n")
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert launched_nothing(calls(log))
-    image_files, _, machine_listing = output.partition(
-        f"Files that would be set on the {INBOX_APP}"
-    )
-    assert "profile/resume_skills.md" in image_files
-    assert "resume_skills" not in machine_listing
-    assert "config.toml" in machine_listing
-
-
-def test_dry_run_without_a_skills_list_lists_no_skills_file(inbox, monkeypatch, capsys):
-    profile, _ = inbox
-    (profile / "resume_skills.md").unlink(missing_ok=True)
-    code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
-    assert code == 0
-    assert "resume_skills" not in output
 
 
 # --- search families (issue #199; PRD 06 `jsa deploy` step 1 and "Profile layout") ----------------
