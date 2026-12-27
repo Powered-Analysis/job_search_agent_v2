@@ -23,5 +23,6 @@ dist/
 .DS_Store
 
 .env-ariel
+.env-nicky
 tmp/
 db_exports/
