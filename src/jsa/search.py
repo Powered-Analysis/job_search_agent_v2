@@ -74,9 +74,7 @@ class Summary:
     errors: list[str] = field(default_factory=list)
 
 
-def _warnings(
-    summary: Summary, no_date_platforms: Counter[str], cost_is_estimate: bool
-) -> list[str]:
+def _warnings(summary: Summary, no_date_platforms: Counter[str]) -> list[str]:
     warnings = [
         f"verified_no_date: {platform} returned no posted date for {count} "
         f"{'posting' if count == 1 else 'postings'}, so their recency was not checked"
@@ -86,10 +84,6 @@ def _warnings(
         warnings.append(
             f"reachable_no_date: {summary.reachable_no_date} postings' pages publish no "
             "posted date, so their recency rests on the agent's claim"
-        )
-    if cost_is_estimate:
-        warnings.append(
-            "cost: an estimate from token usage at pinned per-token rates, not a billed amount"
         )
     if summary.malformed:
         warnings.append(
@@ -188,7 +182,7 @@ def _process(
             title=captured.title if ref else None,
         )
         summary.jd_captured += 1
-    return summary, _warnings(summary, no_date_platforms, result.cost_is_estimate)
+    return summary, _warnings(summary, no_date_platforms)
 
 
 def search(
