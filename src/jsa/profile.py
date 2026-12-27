@@ -84,7 +84,7 @@ class AgentSettings(ProviderModelSettings):
 class ScheduledSearch(BaseModel):
     model_config = _STRICT
     search_family: SearchFamilyName
-    agent: Literal["perplexity", "claude", "gemini"]
+    agent: Literal["perplexity", "claude"]
     window_hours: PositiveInt
 
 
@@ -119,7 +119,7 @@ class Schedule(BaseModel):
 
 
 class Runners(BaseModel):
-    """Claude is the one search runner with settings; Perplexity and Gemini are pinned (XC-14)."""
+    """Claude is the one search runner with settings; Perplexity is pinned (XC-14)."""
 
     model_config = _STRICT
     claude: ModelSettings | None = None

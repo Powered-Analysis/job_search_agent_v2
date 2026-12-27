@@ -15,7 +15,6 @@ from jsa.ats import resolve_ats
 from jsa.capture import CaptureError, capture_posting
 from jsa.claude import ClaudeRunner
 from jsa.errors import one_line
-from jsa.gemini import GeminiAgentRunner
 from jsa.perplexity import PerplexityRunner
 from jsa.profile import (
     SearchConfig,
@@ -43,7 +42,6 @@ def _claude_runner(client: httpx.Client, config: SearchConfig) -> Runner:
 RUNNERS: dict[str, Callable[[httpx.Client, SearchConfig], Runner]] = {
     "perplexity": lambda client, config: PerplexityRunner(client),
     "claude": _claude_runner,
-    "gemini": lambda client, config: GeminiAgentRunner(),
 }
 
 

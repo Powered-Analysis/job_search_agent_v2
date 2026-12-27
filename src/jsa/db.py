@@ -25,6 +25,7 @@ def format_timestamp(moment: datetime) -> str:
     )
 
 
+# 'gemini' stays in the CHECK constraints for historical rows (PRD 02).
 SEARCH_AGENTS = ("claude", "perplexity", "gemini")
 POSTING_SOURCES = (*SEARCH_AGENTS, "manual")
 DECISIONS = ("Apply", "Skip")
