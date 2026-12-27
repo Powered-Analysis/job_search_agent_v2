@@ -21,7 +21,6 @@ from jsa.deploy import deploy
 from jsa.errors import JsaError
 from jsa.generate import generate
 from jsa.http import make_client
-from jsa.inbox import inbox
 from jsa.packet import build_packets
 from jsa.profile import role_family_names
 from jsa.refetch import refetch
@@ -130,11 +129,6 @@ def _add(args: argparse.Namespace) -> None:
                 role_family=_add_role_family(args, names),
             )
         )
-
-
-def _inbox(args: argparse.Namespace) -> None:
-    with make_client() as client:
-        inbox(client)
 
 
 def _review(args: argparse.Namespace) -> None:
@@ -248,10 +242,6 @@ def main() -> None:
         help="accept derived values without prompting",
     )
     add.set_defaults(run=_add)
-    commands.add_parser(
-        "inbox",
-        help="the inbox machine's entrypoint: add each posting emailed to the jobs mailbox",
-    ).set_defaults(run=_inbox)
     commands.add_parser(
         "review", help="decide Apply or Skip on each undecided posting"
     ).set_defaults(run=_review)

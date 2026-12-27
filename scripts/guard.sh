@@ -6,10 +6,11 @@
 source "$(dirname "$0")/lib.sh"
 
 role="${1:?role}"
+provider=$(role_provider "$role")
 result=$("guard_$role")
-# The role's model, effort, and turn cap ride along for the agent step.
-result=$(jq --argjson role "$(cfg ".roles.$role")" \
-  '($role | {model, effort, max_turns}) + .' <<<"$result")
+# The role's provider, model, effort, and turn cap ride along for the agent step.
+result=$(jq --arg provider "$provider" --argjson role "$(cfg ".roles.$role")" \
+  '({provider: $provider} + ($role | {model, effort, max_turns})) + .' <<<"$result")
 work=$(jq -r '.items | length > 0' <<<"$result")
 
 if [[ "$role" == fse && "${2:-}" == --claim && "$work" == true ]]; then

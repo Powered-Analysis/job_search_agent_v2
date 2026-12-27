@@ -46,6 +46,12 @@ def _not_shared(name: str) -> str:
 
 SearchFamilyName = Annotated[NonEmptyStr, AfterValidator(_not_shared)]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+AgentProvider = Literal[
+    "claude-oauth",
+    "claude-api",
+    "antigravity-account",
+    "antigravity-api",
+]
 
 
 def profile_dir() -> Path:
@@ -58,8 +64,14 @@ class ModelSettings(BaseModel):
     effort: Effort
 
 
-class AgentSettings(ModelSettings):
-    """The redline's settings: it runs unattended on the inbox machine, so it may carry a hard stop (PRD 04)."""
+class ProviderModelSettings(ModelSettings):
+    """Settings for an agent that selects its runtime and auth explicitly (XC-12, XC-14)."""
+
+    provider: AgentProvider
+
+
+class AgentSettings(ProviderModelSettings):
+    """The redline's settings (PRD 04)."""
 
     # XC-14: no default number, because the right one depends on the model and effort the user chose.
     wall_clock_seconds: Annotated[float, Field(strict=True, gt=0)] | None = None
@@ -167,19 +179,10 @@ class FlyConfig(BaseModel):
     region: NonEmptyStr
 
 
-class InboxConfig(BaseModel):
-    """`[inbox]`: the jobs mailbox's senders, and (for deploy and packets) its app and Drive folder."""
-
-    model_config = _STRICT
-    senders: Annotated[list[NonEmptyStr], Field(min_length=1)]
-    app: NonEmptyStr | None = None
-    drive_folder_id: NonEmptyStr | None = None
-
-
 class AgentsConfig(BaseModel):
     model_config = _STRICT
     redline: AgentSettings | None = None
-    refine: ModelSettings | None = None
+    refine: ProviderModelSettings | None = None
 
 
 class Config(BaseModel):
@@ -193,7 +196,6 @@ class Config(BaseModel):
         Path("~/Documents/Job Applications"), validate_default=True
     )
     fly: FlyConfig | None = None
-    inbox: InboxConfig | None = None
     agents: AgentsConfig = AgentsConfig()
 
     @field_validator("packets_dir")
@@ -416,35 +418,9 @@ def fly_settings(config: Config) -> FlyConfig:
     return _require_table(config.fly, CONFIG_TOML, "fly")
 
 
-def inbox_settings(config: Config) -> InboxConfig:
-    """The `[inbox]` table `jsa inbox` reads; a missing table raises before any mail is read."""
-    return _require_table(config.inbox, CONFIG_TOML, "inbox")
-
-
-def _inbox_key(config: Config, key: str) -> str:
-    """A required `[inbox]` key; a missing one raises naming the file."""
-    value = getattr(inbox_settings(config), key)
-    if not value:
-        raise JsaError(
-            f"[inbox] {key} is missing in {profile_dir() / CONFIG_TOML}. "
-            f"{_pointer(CONFIG_TOML)}"
-        )
-    return value
-
-
-def inbox_app(config: Config) -> str:
-    """The inbox's Fly app, which `jsa deploy` ships the inbox machine to."""
-    return _inbox_key(config, "app")
-
-
-def inbox_drive_folder(config: Config) -> str:
-    """The Drive packets folder's id; a missing one raises before any packet is built."""
-    return _inbox_key(config, "drive_folder_id")
-
-
 def redline_settings(config: Config) -> AgentSettings:
     return _agent_settings(config.agents.redline, "redline")
 
 
-def refine_settings(config: Config) -> ModelSettings:
+def refine_settings(config: Config) -> ProviderModelSettings:
     return _agent_settings(config.agents.refine, "refine")

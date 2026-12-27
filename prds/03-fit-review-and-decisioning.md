@@ -1,7 +1,7 @@
 # Fit Review & Decisioning
 #### tl;dr
 
-The human-in-the-loop stage where captured postings become decisions. `jsa review` is a deterministic, **no-LLM** terminal loop that opens each undecided posting in Chrome and records an Apply/Skip decision, the role family an Apply's packet starts from (PRD 04), and free-text fit feedback — the ground truth the downstream refinement loop depends on. A second, faster path, `jsa add <URL>`, lets the user hand-add a posting they already want: supplying the URL *is* the Apply decision, so it skips review entirely. A third path, the **email side door**, runs that same manual add in the cloud for a posting the user emails to their jobs mailbox, from a phone and with their computer off (`XC-1`). This spec owns PRD Step 3, the manual-add side door, and the email side door.
+The human-in-the-loop stage where captured postings become decisions. `jsa review` is a deterministic, **no-LLM** terminal loop that opens each undecided posting in Chrome and records an Apply/Skip decision, the role family an Apply's packet starts from (PRD 04), and free-text fit feedback — the ground truth the downstream refinement loop depends on. A second, faster path, `jsa add <URL>`, lets the user hand-add a posting they already want: supplying the URL *is* the Apply decision, so it skips review entirely. This spec owns PRD Step 3 and the manual-add side door.
 
 ------
 #### Goals
@@ -45,7 +45,7 @@ The human-in-the-loop stage where captured postings become decisions. `jsa revie
 
 **Developer**
 - As the developer, I want the review loop to fall back to plain line input when there is no TTY, so that it does not crash in a non-interactive environment — while keeping the rich line editing when a terminal is present.
-- As the developer, I want feedback-entry parsing, company-from-board derivation, email parsing, the inbox sender check, and role-family tag matching to be pure, so that they are testable in isolation, without a terminal or a mailbox (`XC-9`).
+- As the developer, I want feedback-entry parsing, company-from-board derivation, and role-family tag matching to be pure, so that they are testable in isolation, without a terminal (`XC-9`).
 
 -----
 #### Functional Requirements
@@ -157,8 +157,7 @@ The human-in-the-loop stage where captured postings become decisions. `jsa revie
 
 -----
 #### Technical Considerations
-- **Where each runs (`XC-1`):** review is local only, and needs a terminal, Chrome, and outbound HTTP for the re-check. Manual add runs locally (`jsa add`) and on the inbox machine (the email side door); both need the shared DB and outbound HTTP for capture, and the inbox also reads Gmail through `gws` with the jobs mailbox's credential (PRD 06).
-- **Hourly, not instant:** the inbox machine wakes hourly (PRD 06), so an emailed posting lands within about an hour. The user sends and moves on; nothing waits on a reply.
+- **Where each runs (`XC-1`):** review and manual add (`jsa add`) are local only, and need a terminal, Chrome (for review), the shared DB, and outbound HTTP for re-check and capture.
 - **Immediate commit (`XC-8`):** every decision persists on write.
 - **Browser is hard-coded to Google Chrome on macOS** — a one-line change for another browser/OS (noted as an accepted constraint, not a portability requirement).
 

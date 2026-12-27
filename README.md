@@ -9,8 +9,7 @@ The product is specified in [`prds/`](prds/00-overview.md); start with `prds/00-
 
 ## Using this for your own search
 
-Everything about you lives in one gitignored `profile/` directory. Only `profile/search/` and
-`profile/resume_skills.md` go into the cloud image. The steps below take a fresh copy of the project to a running search, in order.
+Everything about you lives in one gitignored `profile/` directory. Only `profile/search/` goes into the cloud image. The steps below take a fresh copy of the project to a running search, in order.
 
 ### 1. Install
 
@@ -29,10 +28,12 @@ Do this once; step 3 puts the keys in `.env`.
   - `claude`: an Anthropic Console API key (`JSA_SEARCH_ANTHROPIC_API_KEY`);
   - `perplexity`: a Perplexity API key (`PERPLEXITY_API_KEY`);
   - `gemini`: a Google AI Studio key (`GEMINI_API_KEY`).
-- **Claude for the local commands** (`generate`'s redline, `refine`): either
-  `claude setup-token` for an OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`) or an Anthropic API key
-  (`ANTHROPIC_API_KEY`). Set exactly one: the CLI prefers the API key, so with both set the OAuth
-  login fails with a 401.
+- **Credentials for local `redline` and `refine`**, matching the `provider` you set on `[agents.redline]` and `[agents.refine]` in `profile/config.toml`:
+  - `claude-oauth`: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`);
+  - `claude-api`: `ANTHROPIC_API_KEY`;
+  - `antigravity-api`: `GEMINI_API_KEY` (from Google AI Studio);
+  - `antigravity-account`: local `agy login` session (no env var required).
+  `redline` and `refine` isolate `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` per provider, so both may coexist in `.env`.
 - **Fly.io** account.
 - **A Google Sheet** with a tab for each role family (step 4), named exactly as the role family's
   folder. Row 1 is the header `ID`, `Company`, `Title`, `URL`, `Date Posted`, `Date Added`,
@@ -60,9 +61,9 @@ cp -r profile.example profile
 
 | File | What it holds |
 |---|---|
-| `profile/config.toml` | your name, `tracker_spreadsheet_id`, `packets_dir`, `[fly]` app and region, `[inbox]` (optional, step 7), and the model and effort for the resume redline and refine |
-| `profile/role_families/<name>/` | one folder per kind of role you apply to, named for it (`Data Analysis`). It holds that role family's base resume, `resume.docx`, and optionally a `cover_letter.*`, which is copied into each of its packets (a `.docx` also gets a PDF). Its Sheet tab (step 2) carries the same name. You need at least one; `jsa review`, `jsa revise`, `jsa add`, `jsa inbox`, `jsa packet`, `jsa generate`, `jsa track`, and `jsa refetch` refuse to start when a `resume.docx` is missing or empty, a folder holds two cover letters, or two names give the same email tag (the name in lowercase, each run of other characters turned into one `-`) |
-| `profile/resume_skills.md` | optional; the skills the redline may draw on, one per line, comma-separated, or both in one file. The redline may add, remove, reword, or reorder skills in your resume's `Skills` section, using only words from this list or the posting. It ships in the image for the inbox machine's redline. The search prompt does not read it (see `skills.md` below) |
+| `profile/config.toml` | your name, `tracker_spreadsheet_id`, `packets_dir`, `[fly]` app and region, and `provider`, `model`, and `effort` for `[agents.redline]` and `[agents.refine]` |
+| `profile/role_families/<name>/` | one folder per kind of role you apply to, named for it (`Data Analysis`). It holds that role family's base resume, `resume.docx`, and optionally a `cover_letter.*`, which is copied into each of its packets (a `.docx` also gets a PDF). Its Sheet tab (step 2) carries the same name. You need at least one; `jsa review`, `jsa revise`, `jsa add`, `jsa packet`, `jsa generate`, `jsa track`, and `jsa refetch` refuse to start when a `resume.docx` is missing or empty, a folder holds two cover letters, or two names give the same email tag (the name in lowercase, each run of other characters turned into one `-`) |
+| `profile/resume_skills.md` | optional; the skills the redline may draw on, one per line, comma-separated, or both in one file. The redline may add, remove, reword, or reorder skills in your resume's `Skills` section, using only words from this list or the posting. The search prompt does not read it (see `skills.md` below) |
 | `profile/search/search.toml` | timezone, `run_at`, `results_per_run` for each search family (a `[search_families.<name>]` table per family folder), the weekly schedule (each entry names a `search_family`), the Claude runner settings, and the verification mode |
 | `profile/search/<name>/` | one folder per search family: any of the seven fragments (`candidate.md`, `skills.md`, `target_roles.md`, `filters.md`, `positive_signals.md`, `negative_signals.md`, `hard_exclusions.md`) that tell that search who you are and what you want |
 | `profile/search/shared/` | optional; fragments that any search family without its own copy uses |

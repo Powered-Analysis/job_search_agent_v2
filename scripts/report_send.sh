@@ -14,8 +14,13 @@ body="$facts"
 headings() { grep -E '^## ' "$1" || true; }
 
 if [[ -f "${EXECUTION_FILE:-}" ]]; then
-  jq -rs 'flatten | [.[] | select(.type == "result")] | last | .result // empty' \
+  # Support both claude-code-action's result array/NDJSON and agy's JSON envelope.
+  jq -rs 'flatten | [.[] | select(type == "object" and .type == "result")] | last | .result // empty' \
     "$EXECUTION_FILE" >"$draft" 2>/dev/null || true
+  if [[ ! -s "$draft" ]]; then
+    jq -r 'select(type == "object" and .status == "SUCCESS") | .response // empty' \
+      "$EXECUTION_FILE" >"$draft" 2>/dev/null || true
+  fi
 fi
 if [[ -s "$draft" && "$(headings "$draft")" == "$(headings "$facts")" ]]; then
   body="$draft"

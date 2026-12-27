@@ -40,8 +40,9 @@ jobs:
         run: bash scripts/report_collect.sh "$KIND"
       # The reporter reads files and writes nothing: its final message is the
       # draft. If it fails, the send step falls back to the collected facts.
-      - name: Reporter
-        id: reporter
+      - name: Reporter (claude-oauth)
+        id: reporter_claude_oauth
+        if: steps.collect.outputs.provider == 'claude-oauth'
         continue-on-error: true
         timeout-minutes: 10
         uses: anthropics/claude-code-action@v1
@@ -51,14 +52,14 @@ jobs:
           display_report: false
           settings: |
             {"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}}
-          claude_args: |
+          claude_args: &reporter_claude_args |
             --model ${{ steps.collect.outputs.model }}
             --effort ${{ steps.collect.outputs.effort }}
             --max-turns ${{ steps.collect.outputs.max_turns }}
             --permission-mode bypassPermissions
             --tools Read,Grep,Glob
             --disallowedTools Monitor
-          prompt: |
+          prompt: &reporter_prompt |
             You are the reporter of the agent team that builds this repository. Write one email for the company's leadership.
 
             Required reading before you write, in docs/agentic_coding_team.md: the Progress reports section. It is your instructions.
@@ -68,9 +69,37 @@ jobs:
             Keep every `## ` heading of `report/facts.md`, with the same text and in the same order, and add no other `## ` heading. Keep the Status line and every link as they are. Under each heading, rewrite the facts as the Progress reports section describes.
 
             Your final message is sent as the email, exactly as written: reply with the email body and nothing else.
+      - name: Reporter (claude-api)
+        id: reporter_claude_api
+        if: steps.collect.outputs.provider == 'claude-api'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          display_report: false
+          settings: |
+            {"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}}
+          claude_args: *reporter_claude_args
+          prompt: *reporter_prompt
+      - name: Reporter (antigravity-api)
+        id: reporter_antigravity_api
+        if: steps.collect.outputs.provider == 'antigravity-api'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: ${{ steps.collect.outputs.model }}
+          EFFORT: ${{ steps.collect.outputs.effort }}
+          READ_ONLY: "true"
+          DISPLAY_REPORT: "false"
+          OUTPUT_FILE: ${{ runner.temp }}/agy-report.json
+          PROMPT: *reporter_prompt
+        run: bash scripts/run_antigravity.sh
       - name: Send
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           REPORT_TO: ${{ secrets.REPORT_TO }}
-          EXECUTION_FILE: ${{ steps.reporter.outputs.execution_file }}
+          EXECUTION_FILE: ${{ steps.reporter_claude_oauth.outputs.execution_file || steps.reporter_claude_api.outputs.execution_file || format('{0}/agy-report.json', runner.temp) }}
         run: bash scripts/report_send.sh
