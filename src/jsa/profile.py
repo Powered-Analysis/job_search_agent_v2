@@ -322,12 +322,6 @@ def _cover_letter_in(folder: Path, relative_path: str) -> Path | None:
 
 
 ROLE_FAMILIES_DIR = "role_families"
-_NOT_ALNUM = re.compile(r"[\W_]+")
-
-
-def role_family_tag(name: str) -> str:
-    """The email tag a role family answers to (PRD 03): lowercase, each run of other characters one `-`, none at either end."""
-    return _NOT_ALNUM.sub("-", name.lower()).strip("-")
 
 
 class RoleFamily(NamedTuple):
@@ -347,7 +341,7 @@ def role_families() -> list[RoleFamily]:
         raise JsaError(
             f"{root} holds no role family. {_pointer(f'{ROLE_FAMILIES_DIR}/')}"
         )
-    families = [
+    return [
         RoleFamily(
             folder.name,
             _resume_in(folder, f"{ROLE_FAMILIES_DIR}/<name>/{RESUME_DOCX}"),
@@ -355,16 +349,6 @@ def role_families() -> list[RoleFamily]:
         )
         for folder in folders
     ]
-    owners: dict[str, str] = {}
-    for family in families:
-        tag = role_family_tag(family.name)
-        if tag in owners:
-            raise JsaError(
-                f"{root / owners[tag]} and {root / family.name} share the email tag "
-                f"{tag!r}. Rename one. {_pointer(f'{ROLE_FAMILIES_DIR}/')}"
-            )
-        owners[tag] = family.name
-    return families
 
 
 RESUME_SKILLS = "resume_skills.md"
