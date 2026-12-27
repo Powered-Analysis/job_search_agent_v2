@@ -1,4 +1,4 @@
-"""PRD 04 "Role families" (discovery and validation), PRD 03 "The address names the role family" (the tag rule),
+"""PRD 04 "Role families" (discovery and validation),
 PRD 06 "Configuration surface": the profile's `role_families/` folders, and the commands that need valid ones."""
 
 import sys
@@ -15,7 +15,7 @@ from profile_helpers import (
 
 from jsa import cli, db
 from jsa.errors import JsaError
-from jsa.profile import RoleFamily, role_families, role_family_tag, unassigned_reason
+from jsa.profile import RoleFamily, role_families, unassigned_reason
 
 FOLDERS = "role_families"
 
@@ -30,13 +30,6 @@ def profile(tmp_path, monkeypatch):
 
 def family_folder(profile, name):
     return profile / FOLDERS / name
-
-
-def add_family(profile, name, resume=b"base resume"):
-    folder = family_folder(profile, name)
-    folder.mkdir(parents=True)
-    (folder / "resume.docx").write_bytes(resume)
-    return folder
 
 
 # --- discovery -----------------------------------------------------------------------
@@ -147,54 +140,9 @@ def test_files_that_only_resemble_a_cover_letter_do_not_count_as_one(profile):
     assert by_name["Data Analysis"].cover_letter == folder / "cover_letter.docx"
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        ("Customer Enablement", "customer-enablement"),
-        ("Data Analysis", "data  analysis"),
-        ("Data Analysis", "DATA_ANALYSIS"),
-        ("Data Analysis", "-Data Analysis-"),
-    ],
-)
-def test_two_role_families_sharing_an_email_tag_raise_naming_both_folders(
-    profile, first, second
-):
-    write_role_families(profile, (first, second))
-    with pytest.raises(JsaError) as raised:
-        role_families()
-    assert first in str(raised.value)
-    assert second in str(raised.value)
-    assert "profile.example/" in str(raised.value)
-
-
 def test_role_families_with_different_tags_are_valid(profile):
     write_role_families(profile, ("Data Analysis", "Data Analytics", "Data Science"))
     assert len(role_families()) == 3
-
-
-# --- the tag rule --------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("name", "tag"),
-    [
-        ("Customer Enablement", "customer-enablement"),
-        ("Data Analysis", "data-analysis"),
-        ("Analytics Engineering", "analytics-engineering"),
-        ("Data   Science", "data-science"),
-        ("R&D -- Ops", "r-d-ops"),
-        ("  Padded Name  ", "padded-name"),
-        ("---Dashed---", "dashed"),
-        ("Back/End (Platform)", "back-end-platform"),
-        ("ML2 Ops", "ml2-ops"),
-        ("UPPER", "upper"),
-        ("single", "single"),
-    ],
-)
-def test_the_tag_is_lowercase_with_each_run_of_other_characters_one_dash_and_none_at_either_end(
-    name, tag
-):
-    assert role_family_tag(name) == tag
 
 
 # --- the commands that need valid role families --------------------------------------
@@ -211,7 +159,6 @@ BROKEN = {
         (family_folder(profile, "Data Analysis") / name).write_bytes(b"letter")
         for name in ("cover_letter.docx", "cover_letter.pdf")
     ],
-    "shared tag": lambda profile: add_family(profile, "data-analysis"),
 }
 
 
