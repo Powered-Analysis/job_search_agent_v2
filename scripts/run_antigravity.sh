@@ -2,7 +2,6 @@
 # Runs a team agent role through the Antigravity CLI (`agy`) using GEMINI_API_KEY.
 # Required env: GEMINI_API_KEY, MODEL, EFFORT, PROMPT.
 # Optional env:
-#   PRINT_TIMEOUT                agy --print-timeout duration (default: 30m)
 #   GH_TOKEN, BOT_NAME, BOT_ID   configure git identity and gh auth for tick roles
 #   READ_ONLY=true               deny all write/command/mcp/url tools (reporter)
 #   DISPLAY_REPORT=true          append the agent's response to GITHUB_STEP_SUMMARY
@@ -45,7 +44,6 @@ agy -p "$PROMPT" \
   --model "$MODEL" \
   --effort "$EFFORT" \
   --output-format json \
-  --print-timeout "${PRINT_TIMEOUT:-30m}" \
   --settings "$settings_json" \
   "${mode_args[@]}" >"$out_file"
 

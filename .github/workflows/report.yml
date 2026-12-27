@@ -92,7 +92,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MODEL: ${{ steps.collect.outputs.model }}
           EFFORT: ${{ steps.collect.outputs.effort }}
-          PRINT_TIMEOUT: "8m"
           READ_ONLY: "true"
           DISPLAY_REPORT: "false"
           OUTPUT_FILE: ${{ runner.temp }}/agy-report.json

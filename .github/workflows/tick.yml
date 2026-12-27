@@ -115,7 +115,6 @@ jobs:
           BOT_ID: "107280719"
           MODEL: ${{ steps.guard.outputs.model }}
           EFFORT: ${{ steps.guard.outputs.effort }}
-          PRINT_TIMEOUT: "50m"
           DISPLAY_REPORT: "true"
           PROMPT: *pm_prompt
         run: bash scripts/run_antigravity.sh
@@ -235,7 +234,6 @@ jobs:
           BOT_ID: "336713929"
           MODEL: ${{ steps.guard.outputs.model }}
           EFFORT: ${{ steps.guard.outputs.effort }}
-          PRINT_TIMEOUT: "50m"
           DISPLAY_REPORT: "true"
           PROMPT: *fse_prompt
         run: bash scripts/run_antigravity.sh
@@ -375,7 +373,6 @@ jobs:
           BOT_ID: "336716064"
           MODEL: ${{ steps.guard.outputs.model }}
           EFFORT: ${{ steps.guard.outputs.effort }}
-          PRINT_TIMEOUT: "25m"
           DISPLAY_REPORT: "true"
           PROMPT: *sa_prompt
         run: bash scripts/run_antigravity.sh
@@ -475,7 +472,6 @@ jobs:
           BOT_ID: "322869608"
           MODEL: ${{ steps.guard.outputs.model }}
           EFFORT: ${{ steps.guard.outputs.effort }}
-          PRINT_TIMEOUT: "38m"
           DISPLAY_REPORT: "true"
           PROMPT: *sdet_prompt
         run: bash scripts/run_antigravity.sh
