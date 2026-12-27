@@ -961,6 +961,28 @@ def test_offline_every_posting_is_shown_and_none_is_closed(
     assert output.lower().count("not re-checked") >= 3
 
 
+def test_review_recheck_handles_empty_url_without_crashing_or_closing(
+    rdb, web, monkeypatch, capsys
+):
+    target = name()
+    placeholder_url = seed(
+        rdb, target, order=1, url="https://careers.example.com/jobs/1"
+    )
+    rdb.execute(
+        "UPDATE postings SET url = '', canonical_url = '' WHERE canonical_url = ?",
+        (canonicalize_url(placeholder_url),),
+    )
+
+    code, output = jsa_review(monkeypatch, capsys, ["s", "", "q"])
+
+    assert code == 0
+    assert target in output
+    assert "not re-checked" in output.lower()
+    assert web.requests == []
+    assert closed_at(rdb, "") is None
+    assert row(rdb, "")["decision"] == "Skip"
+
+
 def test_a_page_that_redirects_away_from_the_job_closes_it(
     rdb, web, monkeypatch, capsys
 ):

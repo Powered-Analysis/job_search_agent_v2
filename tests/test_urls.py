@@ -3,7 +3,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from jsa.urls import canonicalize_url
+from jsa.urls import canonicalize_url, fetchable_url
 
 GH = "https://job-boards.greenhouse.io/acme/jobs/123"
 
@@ -143,3 +143,60 @@ def test_pure_no_network(monkeypatch):
         canonicalize_url("https://boards.greenhouse.io/acme/jobs/123?utm_source=x")
         == GH
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://careers.example.com/jobs/1", "https://careers.example.com/jobs/1"),
+        ("  http://jobs.example.com/role?id=1  ", "http://jobs.example.com/role?id=1"),
+        ("HTTPS://Careers.Example.COM/jobs/1", "HTTPS://Careers.Example.COM/jobs/1"),
+    ],
+    ids=["https", "trimmed-http", "uppercase-scheme"],
+)
+def test_fetchable_url_returns_stripped_http_or_https_url(raw, expected):
+    assert fetchable_url(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "   \t\n",
+        "/jobs/1",
+        "careers.example.com/jobs/1",
+        "ftp://example.com/jobs/1",
+        "mailto:jobs@example.com",
+        "javascript:void(0)",
+        "https://",
+        "http:///jobs/1",
+    ],
+    ids=[
+        "none",
+        "empty",
+        "whitespace",
+        "relative-path",
+        "missing-scheme",
+        "ftp",
+        "mailto",
+        "javascript",
+        "scheme-only",
+        "empty-host",
+    ],
+)
+def test_fetchable_url_rejects_unfetchable_inputs(raw):
+    assert fetchable_url(raw) is None
+
+
+def test_fetchable_url_is_pure_no_network(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("fetchable_url touched the network")
+
+    monkeypatch.setattr(socket, "socket", forbidden)
+    monkeypatch.setattr(socket, "create_connection", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+    assert fetchable_url("https://careers.example.com/jobs/1") == (
+        "https://careers.example.com/jobs/1"
+    )
+    assert fetchable_url("") is None

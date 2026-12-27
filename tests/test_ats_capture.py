@@ -7,7 +7,7 @@ import pytest
 
 from jsa import capture as capture_module
 from jsa.ats import resolve_ats
-from jsa.capture import CaptureError, capture, normalize_location
+from jsa.capture import CaptureError, capture, capture_page, normalize_location
 from jsa.http import make_client
 from jsa.urls import is_aggregator
 
@@ -487,3 +487,25 @@ def test_title_is_the_platforms_text_not_a_markdown_rendering():
     with client_for(recorder) as client:
         result = capture(client, ref_of(GH_URL))
     assert result.title == "R&D Engineer (Staff)"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/1", "ftp://example.com/jobs/1", "not-a-url"],
+    ids=["empty", "whitespace", "relative", "non-http", "bare-text"],
+)
+def test_resolution_and_aggregator_handle_unfetchable_urls_safely(bad_url):
+    assert resolve_ats(bad_url) is None
+    assert is_aggregator(bad_url) is False
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/1", "ftp://example.com/jobs/1", "https://"],
+    ids=["empty", "whitespace", "relative", "non-http", "no-host"],
+)
+def test_capture_page_rejects_unfetchable_urls_without_http_call(bad_url):
+    recorder = Recorder({})
+    with client_for(recorder) as client, pytest.raises(CaptureError):
+        capture_page(client, bad_url)
+    assert recorder.requests == []

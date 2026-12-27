@@ -993,3 +993,67 @@ def test_id_with_empty_url_warns_leaves_head_only_and_keeps_row_queued(
     assert column(gdb, blind, "added_to_tracker") == 0
     assert not gws.exists()
     assert agent.calls == []
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/senior-engineer", "ftp://example.com/jobs/1", "https://"],
+    ids=["empty", "whitespace", "relative", "non-http", "no-host"],
+)
+def test_render_page_html_rejects_unfetchable_urls_before_launching_browser(
+    monkeypatch, bad_url
+):
+    rec = _install_fake_playwright(monkeypatch, status=200)
+    with pytest.raises(CaptureError):
+        render_page_html(bad_url)
+    assert rec["launch_kwargs"] is None
+    assert rec["goto"] == []
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["   ", "/jobs/senior-engineer", "ftp://example.com/jobs/1"],
+    ids=["whitespace", "relative", "non-http"],
+)
+def test_batch_generate_warns_and_continues_for_unfetchable_non_empty_urls(
+    gdb, env, web, agent, gws, monkeypatch, capsys, bad_url
+):
+    _, packets = env
+    blind = seed(gdb, company="Blind Labs", jd=None)
+    sighted = seed(gdb, company="Sighted Labs")
+    gdb.execute("UPDATE postings SET url = ? WHERE id = ?", (bad_url, blind))
+    rec = _install_fake_playwright(monkeypatch, status=200)
+    monkeypatch.setattr(generate_module, "render_page_html", render_page_html)
+
+    code, output = jsa_generate(monkeypatch, capsys)
+
+    assert code == 0
+    assert rec["launch_kwargs"] is None
+    assert rec["goto"] == []
+    assert str(blind) in output
+    assert "warning" in output.lower()
+    assert entries(packets / "Blind Labs - Staff Engineer") == {
+        "PatExample_Resume_StaffEngineer_BlindLabs.docx"
+    }
+    assert column(gdb, blind, "jd_markdown") is None
+    assert column(gdb, blind, "added_to_tracker") == 0
+    assert column(gdb, sighted, "added_to_tracker") == 1
+    assert [row[0] for row in appended_rows(gws)] == [sighted]
+
+
+def test_batch_generate_completes_empty_url_posting_when_jd_is_present(
+    gdb, env, web, agent, gws, monkeypatch, capsys
+):
+    _, packets = env
+    posting_id = seed(gdb, company="Email Labs")
+    gdb.execute("UPDATE postings SET url = '' WHERE id = ?", (posting_id,))
+
+    code, _ = jsa_generate(monkeypatch, capsys)
+
+    assert code == 0
+    folder = packets / "Email Labs - Staff Engineer"
+    assert (folder / "job_posting.md").is_file()
+    assert REDLINE_EDITS in entries(folder)
+    assert column(gdb, posting_id, "closed_at") is None
+    assert column(gdb, posting_id, "added_to_tracker") == 1
+    assert [row[0] for row in appended_rows(gws)] == [posting_id]

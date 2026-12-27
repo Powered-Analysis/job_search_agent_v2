@@ -1023,3 +1023,73 @@ def test_the_four_platform_urls_all_resolve_to_the_expected_refs():
     assert ref_of(LEVER_URL).platform == "lever"
     assert ref_of(ASHBY_URL).platform == "ashby"
     assert ref_of(RIPPLING_URL).platform == "rippling"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/senior-engineer", "ftp://example.com/jobs/1", "https://"],
+    ids=["empty", "whitespace", "relative", "non-http", "no-host"],
+)
+def test_verifier_check_treats_unfetchable_urls_as_unverifiable_under_best_effort(
+    bad_url,
+):
+    web = Web()
+    checked = Verifier(web.client()).check(bad_url, mode="best_effort")
+    assert checked.verdict.outcome == "unverifiable"
+    assert checked.page is None
+    assert web.requests == []
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/senior-engineer", "ftp://example.com/jobs/1", "https://"],
+    ids=["empty", "whitespace", "relative", "non-http", "no-host"],
+)
+def test_verifier_check_makes_no_http_request_for_unfetchable_urls_under_strict(
+    bad_url,
+):
+    web = Web()
+    checked = Verifier(web.client()).check(bad_url, mode="strict")
+    assert checked.verdict.outcome == "unsupported"
+    assert web.requests == []
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["", "   ", "/jobs/senior-engineer", "ftp://example.com/jobs/1", "https://"],
+    ids=["empty", "whitespace", "relative", "non-http", "no-host"],
+)
+@pytest.mark.parametrize("decision", [None, "Apply"])
+def test_recheck_treats_unfetchable_url_as_unverifiable_without_closing_or_fetching(
+    vdb, bad_url, decision
+):
+    posting_id = store(vdb, unique_url(), decision=decision)
+    vdb.execute("UPDATE postings SET url = ? WHERE id = ?", (bad_url, posting_id))
+    web = Web()
+    outcomes = recheck(vdb, Verifier(web.client()), [(posting_id, bad_url)])
+    assert outcomes == {posting_id: "unverifiable"}
+    assert web.requests == []
+    assert state(vdb, posting_id) == {"decision": decision, "closed_at": None}
+
+
+def test_recheck_continues_batch_around_empty_and_unfetchable_urls(vdb):
+    empty_id = store(vdb, unique_url(), decision="Apply")
+    vdb.execute("UPDATE postings SET url = '' WHERE id = ?", (empty_id,))
+    open_id, open_url = stored_gh(vdb, 111, decision="Apply")
+    closed_id, closed_url = stored_gh(vdb, 222, decision="Apply")
+    web = Web(greenhouse_board((111, iso(NOW))))
+
+    outcomes = recheck(
+        vdb,
+        Verifier(web.client()),
+        [(empty_id, ""), (open_id, open_url), (closed_id, closed_url)],
+    )
+
+    assert outcomes == {
+        empty_id: "unverifiable",
+        open_id: "verified",
+        closed_id: "not_on_index",
+    }
+    assert state(vdb, empty_id)["closed_at"] is None
+    assert state(vdb, open_id)["closed_at"] is None
+    assert state(vdb, closed_id)["closed_at"] is not None
