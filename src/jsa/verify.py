@@ -12,7 +12,7 @@ from jsa import db
 from jsa.ats import AtsRef, ashby_board_url, resolve_ats, rippling_detail_url
 from jsa.capture import extract_job_posting
 from jsa.http import get_json, get_lever_json
-from jsa.urls import is_aggregator
+from jsa.urls import fetchable_url, is_aggregator
 
 type Mode = Literal["strict", "best_effort"]
 # A board's jobs: job id -> the platform's raw recency value (None where the list carries none).
@@ -160,7 +160,10 @@ def _classify_ats(
 
 
 def _last_segment(url: str) -> str:
-    return urlsplit(url).path.rstrip("/").rpartition("/")[2]
+    try:
+        return urlsplit(url).path.rstrip("/").rpartition("/")[2]
+    except ValueError:
+        return ""
 
 
 def _valid_through_passed(value: str | None, now: datetime) -> bool:
@@ -306,9 +309,12 @@ class Verifier:
         return data if isinstance(data, dict) else None
 
     def _page(self, url: str) -> Page | None:
+        target = fetchable_url(url)
+        if target is None:
+            return None
         try:
-            response = self._client.get(url)
-        except httpx.HTTPError:
+            response = self._client.get(target)
+        except httpx.HTTPError, httpx.InvalidURL:
             return None
         return Page(
             response.status_code,
@@ -320,7 +326,8 @@ class Verifier:
     def check(
         self, url: str, *, mode: Mode, window_start: datetime | None = None
     ) -> Checked:
-        ref = resolve_ats(url)
+        target = url or ""
+        ref = resolve_ats(target)
         index = detail = page = None
         created = board = None
         if ref:
@@ -335,10 +342,10 @@ class Verifier:
                 and _needs_detail(ref, window_start)
             ):
                 detail = self._rippling_detail(ref)
-        elif mode == "best_effort" and not is_aggregator(url):
-            page = self._page(url)
+        elif mode == "best_effort" and not is_aggregator(target):
+            page = self._page(target)
         verdict = classify(
-            url,
+            target,
             mode,
             ref,
             index=index,

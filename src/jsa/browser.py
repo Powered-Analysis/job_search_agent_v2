@@ -1,18 +1,17 @@
 """Replaceable headless browser boundary for local missing-JD recovery (PRD 04, XC-9)."""
 
-from urllib.parse import urlsplit
-
 from jsa.capture import CaptureError, detect_challenge
 from jsa.config import chrome_bin
 from jsa.errors import one_line
+from jsa.urls import fetchable_url
 
 
 def render_page_html(
     url: str, *, timeout_ms: int = 20_000, settle_ms: int = 1_500
 ) -> str:
     """Render `url` in headless Chrome via Playwright and return the settled HTML."""
-    scheme = urlsplit(url.strip()).scheme.lower()
-    if scheme not in {"http", "https"}:
+    target = fetchable_url(url)
+    if target is None:
         raise CaptureError(f"unsupported URL for browser render: {url!r}")
     try:
         from playwright.sync_api import Error as PlaywrightError
@@ -34,7 +33,7 @@ def render_page_html(
             try:
                 page = browser.new_page()
                 response = page.goto(
-                    url, wait_until="domcontentloaded", timeout=timeout_ms
+                    target, wait_until="domcontentloaded", timeout=timeout_ms
                 )
                 if response is None:
                     raise CaptureError("browser navigation produced no HTTP response")
