@@ -117,7 +117,7 @@ def test_the_example_search_toml_carries_the_prd_blocks_and_comments():
         "[verification]",
         "Any Claude model that accepts an effort setting will run",
         "We recommend an Opus model at effort",
-        "Perplexity and Gemini have no settings",
+        "Perplexity has no settings",
         "Which postings the pipeline admits. Required.",
         '"strict"',
         '"best_effort"',
@@ -157,11 +157,16 @@ def test_the_example_search_toml_has_no_top_level_results_per_run():
     assert "results_per_run" not in tomllib.loads(text)
 
 
-def test_the_example_search_toml_names_the_pinned_perplexity_preset_and_gemini_agent():
+def test_the_example_search_toml_names_the_pinned_perplexity_preset():
     text = (EXAMPLE_DIR / "search" / "search.toml").read_text(encoding="utf-8")
     assert '"xhigh"' in text
-    assert '"deep-research-preview-04-2026"' in text
-    for retired in ("flex", "30-step", "deep-research-max"):
+    assert "gemini" not in text.lower()
+    for retired in (
+        "flex",
+        "30-step",
+        "deep-research-max",
+        "deep-research-preview-04-2026",
+    ):
         assert retired not in text, retired
 
 
@@ -271,7 +276,7 @@ def test_each_weekday_keeps_its_searches_in_order(profile):
     search = load_search_config()
     assert [
         (s.search_family, s.agent, s.window_hours) for s in search.schedule.tuesday
-    ] == [("analytics", "claude", 24), ("charter", "gemini", 48)]
+    ] == [("analytics", "claude", 24), ("charter", "perplexity", 48)]
     assert [
         (s.search_family, s.agent, s.window_hours) for s in search.schedule.monday
     ] == [("analytics", "perplexity", 72)]
@@ -290,7 +295,7 @@ def test_an_empty_schedule_is_valid(profile):
         {
             '[schedule]\nmonday = [{ search_family = "analytics", agent = "perplexity", window_hours = 72 }]\n'
             'tuesday = [\n  { search_family = "analytics", agent = "claude", window_hours = 24 },\n'
-            '  { search_family = "charter", agent = "gemini", window_hours = 48 },\n]\n': "[schedule]\n"
+            '  { search_family = "charter", agent = "perplexity", window_hours = 48 },\n]\n': "[schedule]\n"
         },
     )
     assert load_search_config().schedule.monday == []
@@ -480,19 +485,10 @@ def test_a_scheduled_claude_without_its_runner_entry_raises_with_a_pointer(profi
     assert "profile.example/" in str(raised.value)
 
 
-def test_a_scheduled_gemini_needs_no_runner_entry(profile):
-    write_search_toml(profile)
-    assert any(s.agent == "gemini" for s in load_search_config().schedule.tuesday)
-
-
-def test_a_gemini_only_schedule_needs_no_runners_at_all(profile):
-    write_search_toml(
-        profile,
-        'timezone = "America/New_York"\nrun_at = "07:00"\n\n[search_families.charter]\nresults_per_run = 10\n\n'
-        '[schedule]\nfriday = [{ search_family = "charter", agent = "gemini", window_hours = 24 }]\n\n'
-        '[verification]\nmode = "strict"\n',
-    )
-    assert load_search_config().schedule.friday[0].agent == "gemini"
+def test_a_scheduled_gemini_is_rejected_at_load(profile):
+    search_with(profile, {'agent = "perplexity"': 'agent = "gemini"'})
+    with pytest.raises(JsaError, match=r"search\.toml"):
+        load_search_config()
 
 
 def test_invalid_toml_raises_an_app_error_naming_the_file(profile):

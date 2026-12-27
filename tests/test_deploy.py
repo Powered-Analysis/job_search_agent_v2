@@ -97,7 +97,6 @@ SEARCH_APP_SECRETS = (
     "TURSO_AUTH_TOKEN",
     "PERPLEXITY_API_KEY",
     "JSA_SEARCH_ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
 )
 
 FULL_WEEK = {day: [("perplexity", 24)] for day in WEEKDAYS}
@@ -459,7 +458,7 @@ def test_overlapping_windows_covering_the_week_produce_no_warning(
     fly, monkeypatch, capsys
 ):
     profile, _ = fly
-    days = every_family({"monday": [("claude", 96)], "thursday": [("gemini", 96)]})
+    days = every_family({"monday": [("claude", 96)], "thursday": [("perplexity", 96)]})
     set_search(profile, schedule_toml("America/New_York", SAFE_RUN_AT, days))
     code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
     assert code == 0
@@ -560,7 +559,7 @@ def test_each_family_with_a_gap_gets_its_own_warning(fly, monkeypatch, capsys):
     profile, _ = fly
     days = by_family(
         ("analytics", {"monday": [("claude", 24)]}),
-        (OTHER_FAMILY, {"thursday": [("gemini", 24)]}),
+        (OTHER_FAMILY, {"thursday": [("perplexity", 24)]}),
     )
     set_search(profile, schedule_toml("America/New_York", SAFE_RUN_AT, days))
     code, output = jsa_deploy(monkeypatch, capsys, "--dry-run")
@@ -576,7 +575,7 @@ def test_families_that_each_cover_the_week_with_different_windows_produce_no_war
 ):
     profile, _ = fly
     days = by_family(
-        ("analytics", {"monday": [("claude", 96)], "thursday": [("gemini", 72)]}),
+        ("analytics", {"monday": [("claude", 96)], "thursday": [("perplexity", 72)]}),
         CHARTER_ALL_WEEK,
     )
     set_search(profile, schedule_toml("America/New_York", SAFE_RUN_AT, days))
@@ -592,7 +591,7 @@ def test_a_family_covers_the_week_only_with_all_its_own_searches_together(
     covering = {
         "monday": [("claude", 72)],
         "thursday": [("claude", 72)],
-        "friday": [("gemini", 24)],
+        "friday": [("perplexity", 24)],
     }
     days = by_family(("analytics", covering), (OTHER_FAMILY, covering))
     set_search(profile, schedule_toml("America/New_York", SAFE_RUN_AT, days))
@@ -1621,8 +1620,8 @@ def staged_filter_keys(section, app_placeholder):
     return [set(re.findall(r"[A-Z][A-Z_]+(?=[|)])", line)) for line in lines]
 
 
-def test_readme_stages_only_the_five_cloud_keys_from_env():
-    # PRD 06 setup step 3: the search app gets only its five keys, no other credential.
+def test_readme_stages_only_the_four_cloud_keys_from_env():
+    # PRD 06 setup step 3: the search app gets only its four keys, no other credential.
     section = readme_walkthrough()
     (keys,) = staged_filter_keys(section, "<app>")
     assert keys == {
@@ -1630,7 +1629,6 @@ def test_readme_stages_only_the_five_cloud_keys_from_env():
         "TURSO_AUTH_TOKEN",
         "JSA_SEARCH_ANTHROPIC_API_KEY",
         "PERPLEXITY_API_KEY",
-        "GEMINI_API_KEY",
     }
     assert "fly secrets import --stage" in section
 
@@ -1776,7 +1774,6 @@ SEARCH_FLAGS = pytest.mark.parametrize(
 AGENT_KEYS = {
     "perplexity": "PERPLEXITY_API_KEY",
     "claude": "JSA_SEARCH_ANTHROPIC_API_KEY",
-    "gemini": "GEMINI_API_KEY",
 }
 DATABASE_SECRETS = ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN")
 
@@ -1849,7 +1846,7 @@ def test_a_search_app_without_a_database_secret_aborts_naming_it(
 
 def test_every_missing_search_secret_is_named_at_once(fly, monkeypatch, capsys):
     profile, log = fly
-    schedule_only(profile, "perplexity", "claude", "gemini")
+    schedule_only(profile, "perplexity", "claude")
     hold(monkeypatch)
     code, output = jsa_deploy(monkeypatch, capsys)
     assert_aborted_before_building(code, calls(log))
@@ -1871,9 +1868,12 @@ def test_an_agent_that_is_not_scheduled_does_not_need_its_key(
         assert other not in output
 
 
-@pytest.mark.parametrize("agent", ["claude", "gemini"])
+@pytest.mark.parametrize(
+    ("scheduled_other", "agent"),
+    [("perplexity", "claude"), ("claude", "perplexity")],
+)
 def test_an_agent_scheduled_on_a_single_day_still_needs_its_key(
-    fly, monkeypatch, capsys, agent
+    fly, monkeypatch, capsys, scheduled_other, agent
 ):
     profile, log = fly
     set_search(
@@ -1881,10 +1881,10 @@ def test_an_agent_scheduled_on_a_single_day_still_needs_its_key(
         schedule_toml(
             "America/New_York",
             SAFE_RUN_AT,
-            {"monday": [("perplexity", 24)], "sunday": [(agent, 24)]},
+            {"monday": [(scheduled_other, 24)], "sunday": [(agent, 24)]},
         ),
     )
-    hold(monkeypatch, *DATABASE_SECRETS, AGENT_KEYS["perplexity"])
+    hold(monkeypatch, *DATABASE_SECRETS, AGENT_KEYS[scheduled_other])
     code, output = jsa_deploy(monkeypatch, capsys)
     assert_aborted_before_building(code, calls(log))
     assert AGENT_KEYS[agent] in output
@@ -2030,7 +2030,7 @@ def test_missing_search_secrets_ignores_agents_that_are_not_scheduled():
 def test_missing_search_secrets_does_not_change_what_it_is_given():
     from jsa.deploy import missing_search_secrets
 
-    config = search_config("gemini")
+    config = search_config("claude")
     held = {"TURSO_AUTH_TOKEN"}
     first = list(missing_search_secrets(config, held))
     assert held == {"TURSO_AUTH_TOKEN"}

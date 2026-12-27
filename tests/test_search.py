@@ -430,18 +430,21 @@ def test_a_window_that_is_not_a_positive_number_of_hours_is_refused(
     assert world.web.requests == []
 
 
-def test_an_unknown_agent_is_refused(world, monkeypatch, capsys):
-    code, _out, _err = jsa_search(
+@pytest.mark.parametrize("agent", ["nonesuch", "gemini"])
+def test_an_unknown_agent_is_refused(world, monkeypatch, capsys, agent):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    code, _out, err = jsa_search(
         monkeypatch,
         capsys,
         "--search-family",
         "analytics",
         "--agent",
-        "nonesuch",
+        agent,
         "--window-hours",
         "24",
     )
     assert code != 0
+    assert "invalid choice" in err
     assert world.web.requests == []
 
 

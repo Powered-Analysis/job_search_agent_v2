@@ -42,7 +42,7 @@ run_at = "07:00"
 monday = [{ search_family = "analytics", agent = "perplexity", window_hours = 72 }]
 tuesday = [
   { search_family = "analytics", agent = "claude", window_hours = 24 },
-  { search_family = "charter", agent = "gemini", window_hours = 48 },
+  { search_family = "charter", agent = "perplexity", window_hours = 48 },
 ]
 
 [runners.claude]
