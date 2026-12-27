@@ -205,7 +205,7 @@ jobs:
 
             `gh` and `git` act as your GitHub account in ${{ github.repository }}. The checkout is on `main`. A fresh libSQL database is at `TURSO_DATABASE_URL`. `JSA_PROFILE_DIR` points at a copy of `profile.example/` at the live-check settings of the CI environment section; after you change `profile.example/`, rebuild the copy with `bash scripts/live_profile.sh`.
 
-            For live checks: if `FSE_CLAUDE_OAUTH_TOKEN` is non-empty, run Claude commands with `CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa …`; otherwise if `FSE_ANTHROPIC_API_KEY` is non-empty, run them with `ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa …`; never print either variable. In a Gemini-only setup (both Claude variables empty), run `redline`/`refine` live checks with `GEMINI_API_KEY` (`antigravity-api`) and note skipped Claude-only checks in the PR's Live checks section.
+            For live checks: if `FSE_CLAUDE_OAUTH_TOKEN` is non-empty, run Claude commands with `CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa …`; otherwise if `FSE_ANTHROPIC_API_KEY` is non-empty, run them with `ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa …`; never print either variable. In a Gemini-only setup (both Claude variables empty), `GEMINI_API_KEY` is already in your environment: run `redline`/`refine` live checks directly as `uv run jsa …` (`antigravity-api`) and note skipped Claude-only checks in the PR's Live checks section.
 
             End the run by requesting the SA's review, by filing a test discrepancy, or by escalating; the discharge check fails the tick otherwise.
       - name: Full Stack Engineer (claude-api)
@@ -346,7 +346,7 @@ jobs:
 
             Your guard selected this work item from GitHub's current state: ${{ steps.guard.outputs.items }} (`pr:<n>` is pull request <n>).
 
-            The test gate ran on head commit ${{ needs.gate.outputs.sha }}: ${{ needs.gate.outputs.state }}. ${{ needs.gate.outputs.description }} The details are in this workflow run's summary.
+            The test gate ran on head commit ${{ needs.gate.outputs.sha }}: ${{ needs.gate.outputs.state }}. ${{ needs.gate.outputs.description }} If it failed, run the relevant tests locally with `uv run pytest` or `bash scripts/suite.sh` to inspect the failures.
 
             `gh` and `git` act as your GitHub account in ${{ github.repository }}. The checkout is on `main`. A fresh libSQL database is at `TURSO_DATABASE_URL`.
 
