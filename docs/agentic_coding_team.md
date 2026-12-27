@@ -203,7 +203,7 @@ Every run applies these settings. Each one closes a failure mode that a non-inte
   | SDET | `claude-sonnet-5-5` | `high` |
   | Reporter ([Progress reports](#progress-reports)) | `claude-sonnet-5-5` | `medium` |
 
-  The PM's guard knows when it's planning and passes the matching effort. Planning is one run, but every later review is graded against the issues it writes, so it gets the extra depth. Model IDs are pinned in full, never an alias, so a model change is always a deliberate diff. Effort is always passed, even where it matches the model's default, so a provider default change can't silently retune a role. Model and effort choices are the owner's.
+  The PM's guard knows when it's planning and passes `planning_effort` (and `planning_model`, when set, for providers whose model slugs encode effort). Planning is one run, but every later review is graded against the issues it writes, so it gets the extra depth. Model IDs are pinned in full, never an alias, so a model change is always a deliberate diff. Effort is always passed, even where it matches the model's default, so a provider default change can't silently retune a role. Model and effort choices are the owner's.
 
 Workflows invoke scripts as `bash scripts/<name>.sh`, never by path, so a lost executable bit can't break a tick.
 

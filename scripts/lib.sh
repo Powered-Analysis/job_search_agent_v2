@@ -156,7 +156,11 @@ guard_pm() {
           | select((has_label("priority-now") or has_label("revise-test") or has_label("needs-human")) | not)
           | select(.number as $n | ($linked | index($n)) == null)
           | "discrepancy:\(.number)"]) as $items
-    | {items: $items, effort: (if ($items | index("plan")) != null then $role.planning_effort else $role.effort end)}'
+    | {
+        items: $items,
+        model: (if ($items | index("plan")) != null then ($role.planning_model // $role.model) else $role.model end),
+        effort: (if ($items | index("plan")) != null then $role.planning_effort else $role.effort end)
+      }'
 }
 
 guard_fse() {
