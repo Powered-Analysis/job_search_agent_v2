@@ -124,7 +124,11 @@ What an Apply decision turns into: a per-job **application packet** on disk (`{p
 - **Re-check before building (P0, `XC-5`):** each queued row gets PRD 01's liveness re-check before anything is built. A closed one is marked closed and gets no packet, redline, or tracker row; generate reports how many Apply postings closed since they were decided. `--id` builds a closed posting anyway.
 - **Queue:** the packet queue (PRD 02). Unlike `jsa packet`, generate **ensures** (re-enters) a bare directory (`XC-10`), completing the packet head before the redline.
 - **`--id`:** targets one posting unconditionally and refreshes `job_posting.md` from the row, never from a `NULL` `jd_markdown`.
-- **Never build blind:** a `NULL`-JD row gets its packet head but no redline, is flagged, and stays in the queue untracked. An existing hand-filled `job_posting.md` is used as the JD and never overwritten from a `NULL` `jd_markdown`.
+- **Never build blind (with local missing-JD recovery):** when `jd_markdown` is `NULL` and no non-empty hand-filled `job_posting.md` exists, `jsa generate` attempts to recover the JD locally before flagging the row (leaving search and the Fly image untouched, `XC-1`), whenever the posting has a non-empty `url`:
+  1. **Tier 1:** retry PRD 01's `capture_posting` (ATS fetcher, then `httpx` schema.org `JobPosting` data).
+  2. **Tier 2:** render the page locally with a headless browser (Playwright using system Chrome, `channel="chrome"`, installed as the optional `browser` extra; `JSA_CHROME_BIN` overrides the executable path, PRD 06). Extract schema.org `JobPosting` data from the rendered DOM first; otherwise strip non-content chrome (`script`, `style`, `noscript`, `svg`, `iframe`, `nav`, `footer`, `header`, `aside`, `form`), prefer `<main>`, `<article>`, or `[role="main"]` when substantial, and convert to Markdown with `markdownify` (pure and deterministic, `XC-9`; no screenshot OCR and no LLM cleanup pass). Non-2xx responses, anti-bot/challenge interstitials, and empty or too-short bodies are rejected rather than saved as JDs; bot/CAPTCHA walls are never bypassed.
+  3. **Concurrency & persistence:** browser launches are serialized so the worker pool never spawns multiple Chrome instances at once. A recovered JD is persisted with `supply_jd` (only while `jd_markdown IS NULL`, never overwriting an existing JD, title, or location), written to `job_posting.md`, and passed straight into the redline.
+  4. **Graceful fallback (`XC-6`):** if the URL is empty, the `browser` extra or Chrome is unavailable, or both tiers fail, `jsa generate` warns with a one-line reason, leaves the packet head with no redline, flags the row for manual `job_posting.md` entry, and keeps it queued without failing the rest of the batch. An existing hand-filled `job_posting.md` is always used as the JD and never overwritten from a `NULL` `jd_markdown`.
 - **Redline, then tracker:** each row that has a JD gets its redline ("Redline" below) from the same worker, then its tracker append.
 - **Concurrency & seam:** a bounded worker pool (`JSA_GENERATE_WORKERS`, default 3) with tracker appends serialized; each finished row is appended to the tracker right away, exactly as `jsa track --id` would (the Step 4→5 seam). A failed generate or track is flagged and exits non-zero; never a rollback.
 
@@ -290,7 +294,7 @@ What an Apply decision turns into: a per-job **application packet** on disk (`{p
 5. The user opens the resume copy in Word, accepting or rejecting each tracked change, answering each comment, and saving it. A packet with a resume PDF needed no changes.
 
 **Edge Cases**
-- **`NULL` JD, no hand-filled `job_posting.md`:** packet head only, no redline, flagged; the row stays queued (never built blind).
+- **`NULL` JD, no hand-filled `job_posting.md`, and automatic recovery fails (empty URL, missing `browser` extra/Chrome, blocked/challenge page, non-2xx, timeout, or empty/too-short body):** warns with the reason, leaves packet head only, no redline, flagged; the row stays queued (never built blind).
 - **No role family, a role family whose `resume.docx` is missing or empty, a folder with two cover letters, two role families with the same tag, or no `tracker_spreadsheet_id`:** raises before any row is processed, pointing to `profile.example/`.
 - **An Apply row with no role family, or one the profile no longer has:** flagged with its id and `jsa revise`; nothing built or appended; it stays queued.
 - **A role family with no tracker tab:** that row's append fails, naming the tab; the row stays untracked, and `jsa track` finishes it once the tab exists.
@@ -348,6 +352,7 @@ What an Apply decision turns into: a per-job **application packet** on disk (`{p
 - **`python-docx`** (approved) — reads the packet's resume copy for rendering. It also writes the redline: comments through its comments API, tracked changes and paragraph deletions through the XML it exposes, and a reorder by moving paragraph elements, so no other library is needed.
 - **Microsoft Word** — where the user reviews the redline.
 - **LibreOffice** (`soffice`, `JSA_SOFFICE_BIN`) — renders the resume and cover letter PDFs locally.
+- **Playwright + Google Chrome** (optional `browser` extra, `JSA_CHROME_BIN` override) — local headless DOM rendering for missing-JD recovery in `jsa generate`. Never installed in the Fly image (`XC-1`).
 - **Shared agent loop (`XC-12`)** — Claude Agent SDK for `claude-oauth` / `claude-api`, or Antigravity CLI (`JSA_AGY_BIN`) for `antigravity-account` / `antigravity-api`; tool-less, single turn.
 - **Google Sheets** via the **`gws` CLI** (`JSA_GWS_BIN`), using the local `gws` login.
 - **The four ATS fetchers and the `JobPosting` fallback** (PRD 01) — refetch capture.
@@ -358,6 +363,7 @@ What an Apply decision turns into: a per-job **application packet** on disk (`{p
 - **`profile/resume_skills.md`** (optional) — the skills the redline may draw on in the skills section.
 - **`[COMPANY]`, `[TITLE]`, `[DATE]`** (optional) — typed into a base resume or a `.docx` cover letter wherever the posting's values belong.
 - **LibreOffice** (the PDF copies).
+- **Google Chrome + optional Playwright (`uv sync --extra browser`)** — local missing-JD recovery at packet generation time (`jsa generate`). Without it, missing JDs fall back directly to manual `job_posting.md`.
 - **`gws` CLI + Google OAuth** (`gws auth login`) for Sheet writes; note the testing-status OAuth 7-day token expiry until the consent screen is published.
 - **The tracker Google Sheet** with a tab per role family, named exactly as its folder, each with an A:H header and a Status dropdown / data-validation already set up (duplicate one tab to make the next); its id as **`tracker_spreadsheet_id`** in `profile/config.toml` (no code default).
 - **`candidate_name`** (the resume file-name prefix) in `profile/config.toml`, optional.

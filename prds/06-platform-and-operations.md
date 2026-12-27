@@ -47,7 +47,7 @@ How the system runs: the **cloud/local split** (the search runs headless in the 
 - **One shared Turso DB** for both sides (`XC-2`); `jsa init-db` (run once locally) creates it, and every command ensures the schema on connect.
 
 **Deployment image (Priority: P0)**
-- Python 3.14, timezone data, and the Claude Code CLI the Claude Agent SDK drives (the SDK bundles it). It runs as a non-root user with a writable home directory, because the Claude Code CLI refuses to run without permission prompts as root. Its entrypoint is `jsa cron`. No dev dependencies. Base image and install mechanics are the engineers' call, on current, supported releases.
+- Python 3.14, timezone data, and the Claude Code CLI the Claude Agent SDK drives (the SDK bundles it). It runs as a non-root user with a writable home directory, because the Claude Code CLI refuses to run without permission prompts as root. Its entrypoint is `jsa cron`. No dev dependencies and no optional extras (in particular, the local-only `browser` extra for Playwright is never installed in the image, `XC-1`). Base image and install mechanics are the engineers' call, on current, supported releases.
 - **Copies the app plus `profile/search/` and nothing else of the profile.** The build context excludes the rest of `profile/`, so nothing else leaves the machine (`XC-11`).
 - No `TZ` anchor: the cadence and window use the profile's `timezone` explicitly (PRD 01).
 
@@ -91,7 +91,7 @@ How the system runs: the **cloud/local split** (the search runs headless in the 
 *Environment — secrets and machine-local settings only* (every one listed, commented, in `.env.example`):
 - **Required everywhere:** `TURSO_DATABASE_URL` (raises if unset). `TURSO_AUTH_TOKEN` required for hosted Turso (omit for a `file:` dev URL).
 - **Command-specific:** `PERPLEXITY_API_KEY` / `GEMINI_API_KEY` (their runners' searches, and `antigravity-api` for `redline`/`refine`; validated lazily so other commands run without them); `JSA_SEARCH_ANTHROPIC_API_KEY` (production Claude searches; unset in development, where the runner uses the inherited credential); for local `redline` and `refine` configured with `claude-oauth` or `claude-api`, `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` (isolated per provider by `agent_loop`, so both may coexist in `.env`).
-- **Optional overrides (default):** `JSA_PROFILE_DIR` (`./profile`), `JSA_GWS_BIN` (`gws`), `JSA_AGY_BIN` (`agy`), `JSA_FLY_BIN` (`fly`), `JSA_SOFFICE_BIN` (`soffice`), `JSA_GENERATE_WORKERS` (3).
+- **Optional overrides (default):** `JSA_PROFILE_DIR` (`./profile`), `JSA_GWS_BIN` (`gws`), `JSA_AGY_BIN` (`agy`), `JSA_FLY_BIN` (`fly`), `JSA_SOFFICE_BIN` (`soffice`), `JSA_CHROME_BIN` (system Chrome via Playwright `channel="chrome"`), `JSA_GENERATE_WORKERS` (3).
 
 *The profile — everything about the user* (gitignored in full; `profile.example/` is committed with the identical shape and a fictional candidate):
 
@@ -138,7 +138,7 @@ profile/
 - Local `.env`: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `PERPLEXITY_API_KEY` (if used), `GEMINI_API_KEY` (if used), `JSA_SEARCH_ANTHROPIC_API_KEY` (if used), and whichever of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` your `redline`/`refine` configs use.
 - Fly secrets on the search app (`--stage`): `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `PERPLEXITY_API_KEY` (if used), `GEMINI_API_KEY` (if used), `JSA_SEARCH_ANTHROPIC_API_KEY` (if used).
 
-*Local tools:* Google Chrome (review); Microsoft Word (redline review); the `gws` CLI + `gws auth login` (Sheets — note the testing-status OAuth 7-day token expiry until the consent screen is published); `flyctl` + `fly auth login` (deploy); `uv`; the Claude Code CLI (for local Claude-driven commands); LibreOffice (the packet's resume and cover letter PDFs); Google Drive for Desktop (with the inbox: `packets_dir` mirrors the Drive packets folder).
+*Local tools:* Google Chrome (review, and optional missing-JD recovery via `uv sync --extra browser`); Microsoft Word (redline review); the `gws` CLI + `gws auth login` (Sheets — note the testing-status OAuth 7-day token expiry until the consent screen is published); `flyctl` + `fly auth login` (deploy); `uv`; the Claude Code CLI (for local Claude-driven commands); LibreOffice (the packet's resume and cover letter PDFs); Google Drive for Desktop (with the inbox: `packets_dir` mirrors the Drive packets folder).
 
 *The profile the user seeds (`XC-11`)* — `cp -r profile.example profile`, then replace the fictional candidate: `config.toml`; `search.toml`, a folder per search family, and optionally `shared/`, holding the seven search fragments between them (`profile.example/` has two search families, one with title seeds and one without, that share three fragments); `role_families/`, a folder per role family with its base resume and optional cover letter (`profile.example/` has two, so the role-family prompt shows); optionally `resume_skills.md`. With the inbox, a phone contact per role family's address is optional and makes picking one a tap (PRD 03). No app prompt needs an edit.
 
@@ -189,7 +189,7 @@ profile/
 - **Turso** (PRD 02).
 - **Perplexity / Gemini / Anthropic** APIs (PRD 01).
 - **Google Workspace** via the `gws` CLI: Sheets (PRD 04) locally and on the inbox machine; Gmail (PRD 03) and Drive (PRD 04) on the inbox machine.
-- **Chrome, `uv`, Node/Claude Code CLI** — local/image tooling.
+- **Chrome (plus optional Playwright `browser` extra), `uv`, Node/Claude Code CLI** — local/image tooling (Playwright is local-only, never in the Fly image).
 
 -----
 #### Outstanding Questions
