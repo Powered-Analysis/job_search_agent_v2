@@ -11,6 +11,10 @@ result=$("guard_$role")
 # The role's provider, model, effort, and turn cap ride along for the agent step.
 result=$(jq --arg provider "$provider" --argjson role "$(cfg ".roles.$role")" \
   '({provider: $provider} + ($role | {model, effort, max_turns})) + .' <<<"$result")
+if [[ "$role" == fse ]]; then
+  live_provider=$(live_checks_provider)
+  result=$(jq --arg live_provider "$live_provider" '. + {live_provider: $live_provider}' <<<"$result")
+fi
 work=$(jq -r '.items | length > 0' <<<"$result")
 
 if [[ "$role" == fse && "${2:-}" == --claim && "$work" == true ]]; then

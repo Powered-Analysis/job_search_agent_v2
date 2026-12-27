@@ -42,6 +42,7 @@ roles:
 # What the FSE's live checks run the app's own agents at: the cheapest settings
 # that still exercise each integration.
 live_checks:
+  # provider: claude-oauth  # optional override; defaults to FSE's provider
   claude_model: claude-sonnet-5-5
   claude_effort: low
   gemini_model: gemini-4-hydrogen-low

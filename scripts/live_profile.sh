@@ -26,24 +26,22 @@ set_key() {
   mv "$file.tmp" "$file"
 }
 
+agent_provider=$(live_checks_provider)
 claude_model=$(cfg '.live_checks.claude_model')
 claude_effort=$(cfg '.live_checks.claude_effort')
 gemini_model=$(cfg '.live_checks.gemini_model')
 gemini_effort=$(cfg '.live_checks.gemini_effort')
 
-if [[ -n "${FSE_CLAUDE_OAUTH_TOKEN:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
-  agent_provider="claude-oauth"
-  agent_model="$claude_model"
-  agent_effort="$claude_effort"
-elif [[ -n "${FSE_ANTHROPIC_API_KEY:-}${ANTHROPIC_API_KEY:-}" ]]; then
-  agent_provider="claude-api"
-  agent_model="$claude_model"
-  agent_effort="$claude_effort"
-else
-  agent_provider="antigravity-api"
-  agent_model="$gemini_model"
-  agent_effort="$gemini_effort"
-fi
+case "$agent_provider" in
+  claude-oauth|claude-api)
+    agent_model="$claude_model"
+    agent_effort="$claude_effort"
+    ;;
+  antigravity-api)
+    agent_model="$gemini_model"
+    agent_effort="$gemini_effort"
+    ;;
+esac
 
 set_key search/search.toml runners.claude model "$claude_model"
 set_key search/search.toml runners.claude effort "$claude_effort"

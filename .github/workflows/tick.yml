@@ -168,8 +168,6 @@ jobs:
         if: steps.guard.outputs.work == 'true'
         env:
           JSA_PROFILE_DIR: ${{ runner.temp }}/profile
-          FSE_CLAUDE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          FSE_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           bash scripts/wait_libsql.sh 8080
           if [ -f pyproject.toml ]; then uv sync; fi
@@ -205,7 +203,10 @@ jobs:
 
             `gh` and `git` act as your GitHub account in ${{ github.repository }}. The checkout is on `main`. A fresh libSQL database is at `TURSO_DATABASE_URL`. `JSA_PROFILE_DIR` points at a copy of `profile.example/` at the live-check settings of the CI environment section; after you change `profile.example/`, rebuild the copy with `bash scripts/live_profile.sh`.
 
-            For live checks: if `FSE_CLAUDE_OAUTH_TOKEN` is non-empty, run Claude commands with `CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa …`; otherwise if `FSE_ANTHROPIC_API_KEY` is non-empty, run them with `ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa …`; never print either variable. In a Gemini-only setup (both Claude variables empty), `GEMINI_API_KEY` is already in your environment: run `redline`/`refine` live checks directly as `uv run jsa …` (`antigravity-api`) and note skipped Claude-only checks in the PR's Live checks section.
+            For live checks, your configured live-check provider (from `team.yml`) is `${{ steps.guard.outputs.live_provider }}`:
+            - `claude-oauth`: run Claude commands with `CLAUDE_CODE_OAUTH_TOKEN="$FSE_CLAUDE_OAUTH_TOKEN" uv run jsa …` (never print the variable).
+            - `claude-api`: run Claude commands with `ANTHROPIC_API_KEY="$FSE_ANTHROPIC_API_KEY" uv run jsa …` (never print the variable).
+            - `antigravity-api`: `GEMINI_API_KEY` is already in your environment; run `redline`/`refine` live checks directly as `uv run jsa …` and note skipped Claude-only checks in the PR's Live checks section.
 
             End the run by requesting the SA's review, by filing a test discrepancy, or by escalating; the discharge check fails the tick otherwise.
       - name: Full Stack Engineer (claude-api)

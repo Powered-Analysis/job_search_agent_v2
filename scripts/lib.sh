@@ -50,24 +50,36 @@ def fse_queue:
 CONFIG_JSON=$(yq -o=json '.' "$(dirname "${BASH_SOURCE[0]}")/../team.yml")
 cfg() { jq -er "$1" <<<"$CONFIG_JSON"; }
 
-# Resolve and validate a role's CI provider: .roles.<role>.provider // .default_provider.
-role_provider() {
-  local role="$1"
-  local provider
-  provider=$(jq -er --arg role "$role" '.roles[$role].provider // .default_provider' <<<"$CONFIG_JSON")
+validate_ci_provider() {
+  local label="$1" provider="$2"
   case "$provider" in
     claude-oauth|claude-api|antigravity-api)
       printf '%s\n' "$provider"
       ;;
     antigravity-account)
-      echo "error: role '$role' cannot use provider 'antigravity-account' in CI; Google binds account sessions to one machine. Use 'antigravity-api', 'claude-oauth', or 'claude-api'." >&2
+      echo "error: $label cannot use provider 'antigravity-account' in CI; Google binds account sessions to one machine. Use 'antigravity-api', 'claude-oauth', or 'claude-api'." >&2
       return 1
       ;;
     *)
-      echo "error: role '$role' has invalid provider '$provider'; expected claude-oauth, claude-api, or antigravity-api." >&2
+      echo "error: $label has invalid provider '$provider'; expected claude-oauth, claude-api, or antigravity-api." >&2
       return 1
       ;;
   esac
+}
+
+# Resolve and validate a role's CI provider: .roles.<role>.provider // .default_provider.
+role_provider() {
+  local role="$1"
+  local provider
+  provider=$(jq -er --arg role "$role" '.roles[$role].provider // .default_provider' <<<"$CONFIG_JSON")
+  validate_ci_provider "role '$role'" "$provider"
+}
+
+# Resolve and validate the live-check provider: .live_checks.provider // .roles.fse.provider // .default_provider.
+live_checks_provider() {
+  local provider
+  provider=$(jq -er '.live_checks.provider // .roles.fse.provider // .default_provider' <<<"$CONFIG_JSON")
+  validate_ci_provider "live_checks" "$provider"
 }
 
 tick_gh() { GH_TOKEN="${TICK_TOKEN:?TICK_TOKEN must be set}" gh "$@"; }
